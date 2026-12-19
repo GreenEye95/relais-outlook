@@ -1,0 +1,26 @@
+<!-- Configuration globale partagée par tous les projets de la solution Relais Outlook -->
+<!-- Garantit un code moderne, typé strictement et 100 % autonome sans import NuGet externe -->
+<Project>
+  <!-- Groupe de propriétés communes de qualité et de compilation -->
+  <PropertyGroup>
+    <!-- Active l'analyse stricte de nullabilité C# pour prévenir les NullReferenceException -->
+    <Nullable>enable</Nullable>
+    <!-- Active les directives using implicites standard du SDK .NET -->
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Utilise la dernière version stable du langage C# supportée par le SDK installé -->
+    <LangVersion>latest</LangVersion>
+    <!-- Active les analyseurs de qualité intégrés au SDK .NET (Clean Code) -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <!-- Permet la compilation de projets Windows depuis un hôte cross-platform si nécessaire -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Désactive la télémétrie ou la génération superflue de fichiers de référence -->
+    <Deterministic>true</Deterministic>
+    <!-- Métadonnées globales du produit -->
+    <Product>Relais Outlook</Product>
+    <Company>Relais Outlook</Company>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
+    <NeutralLanguage>fr-FR</NeutralLanguage>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,12 @@
+<!-- Couche Domaine : 100 % .NET cross-platform, zéro dépendance NuGet externe -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Définition de la cible cross-platform .NET 9 -->
+  <PropertyGroup>
+    <!-- Cible pure cross-platform (Windows, Linux, macOS) -->
+    <TargetFramework>net9.0</TargetFramework>
+    <!-- Espace de noms racine aligné avec l'architecture Clean Code -->
+    <RootNamespace>RelaisOutlook.Domain</RootNamespace>
+    <!-- Nom de l'assembly généré -->
+    <AssemblyName>RelaisOutlook.Domain</AssemblyName>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,234 @@
+<!-- Vue 2 : Adresses de redirection, démarrage Windows 10/11 sans droits administrateur et règles MAPI -->
+<UserControl x:Class="RelaisOutlook.Desktop.Presentation.Views.RecipientsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel>
+    <!-- En-tête de section -->
+    <StackPanel Margin="0,0,0,18">
+      <TextBlock Text="Adresses de redirection et règles Windows" Style="{StaticResource PageTitleStyle}" />
+      <TextBlock Text="Gérez les comptes destinataires, le démarrage automatique utilisateur Windows 10/11 (sans droits admin) et les options MAPI."
+                 Style="{StaticResource MutedTextStyle}" Margin="0,4,0,0" />
+    </StackPanel>
+
+    <!-- Carte 1 : Formulaire d'ajout de destinataires -->
+    <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,18">
+      <StackPanel>
+        <TextBlock Text="Ajouter une ou plusieurs adresses destinataires" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,12" />
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="2*" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="1.2*" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="120" />
+          </Grid.ColumnDefinitions>
+
+          <StackPanel Grid.Column="0">
+            <TextBlock Text="Adresse(s) email de redirection" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+            <TextBox Text="{Binding EmailInput, UpdateSourceTrigger=PropertyChanged}"
+                     Tag="ex. secours@domaine.fr, archives@entreprise.com"
+                     ToolTip="ex. secours@domaine.fr, archives@entreprise.com"
+                     Style="{StaticResource ModernTextBoxStyle}" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="2">
+            <TextBlock Text="Libellé (optionnel)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+            <TextBox Text="{Binding LabelInput, UpdateSourceTrigger=PropertyChanged}"
+                     Tag="ex. Boîte de sauvegarde"
+                     ToolTip="ex. Boîte de sauvegarde"
+                     Style="{StaticResource ModernTextBoxStyle}" />
+          </StackPanel>
+
+          <Button Grid.Column="4"
+                  Content="+ Ajouter"
+                  Command="{Binding AddRecipientsCommand}"
+                  Style="{StaticResource PrimaryButtonStyle}"
+                  VerticalAlignment="Bottom" Height="36" />
+        </Grid>
+
+        <TextBlock Text="Séparez plusieurs adresses par une virgule ou un point-virgule pour un ajout groupé."
+                   Style="{StaticResource MutedTextStyle}" Margin="0,8,0,0" />
+
+        <TextBlock Text="{Binding FormError}"
+                   Visibility="{Binding FormError, Converter={StaticResource StringToVis}}"
+                   Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold" FontSize="12.5" Margin="0,8,0,0" />
+      </StackPanel>
+    </Border>
+
+    <!-- Carte 2 : Liste des destinataires configurés -->
+    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,18">
+      <StackPanel>
+        <Border Padding="20,14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+          <StackPanel>
+            <TextBlock Text="Liste des destinataires configurés" Style="{StaticResource SectionTitleStyle}" />
+            <TextBlock Text="{Binding RecipientsSummary}" Style="{StaticResource MutedTextStyle}" Margin="0,2,0,0" />
+          </StackPanel>
+        </Border>
+
+        <StackPanel Margin="20,30" HorizontalAlignment="Center"
+                    Visibility="{Binding HasNoRecipients, Converter={StaticResource BoolToVis}}">
+          <TextBlock Text="Aucune adresse de redirection configurée" FontWeight="SemiBold" HorizontalAlignment="Center" />
+          <TextBlock Text="Ajoutez votre première adresse ci-dessus pour activer l'écoute et les transferts d'archives."
+                     Style="{StaticResource MutedTextStyle}" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <ItemsControl ItemsSource="{Binding Recipients}"
+                      Visibility="{Binding HasNoRecipients, Converter={StaticResource InvBoolToVis}}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Padding="20,11" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="110" />
+                    <ColumnDefinition Width="260" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="110" />
+                    <ColumnDefinition Width="95" />
+                  </Grid.ColumnDefinitions>
+
+                  <CheckBox Grid.Column="0"
+                            IsChecked="{Binding Enabled, Mode=OneWay}"
+                            Command="{Binding DataContext.ToggleRecipientCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding Id}"
+                            Content="Actif" />
+
+                  <TextBlock Grid.Column="1" Text="{Binding Email}" FontFamily="Consolas" FontSize="12.5" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Label}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="Consolas" FontSize="12">
+                    <Run Text="{Binding ForwardedCount, Mode=OneWay}" /><Run Text=" envoyés" />
+                  </TextBlock>
+                  <Button Grid.Column="4" Content="Retirer"
+                          Command="{Binding DataContext.RemoveRecipientCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                          CommandParameter="{Binding Id}"
+                          Style="{StaticResource GhostDangerButtonStyle}" HorizontalAlignment="Right" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <!-- Carte 3 : Démarrage automatique Windows 10/11 sans droits administrateur -->
+    <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,18">
+      <StackPanel>
+        <Grid Margin="0,0,0,12">
+          <StackPanel>
+            <TextBlock Text="Démarrage avec Windows (Windows 10 et Windows 11 — Sans droits admin)" Style="{StaticResource SectionTitleStyle}" />
+            <TextBlock Text="Inscrit l'application uniquement dans la session utilisateur (dossier Startup %APPDATA% et/ou HKCU\Run), sans jamais demander d'élévation UAC."
+                       Style="{StaticResource MutedTextStyle}" Margin="0,3,0,0" TextWrapping="Wrap" />
+          </StackPanel>
+          <TextBlock Text="{Binding StartupStatusBadge}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                     FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentForegroundBrush}" />
+        </Grid>
+
+        <CheckBox Content="Lancer automatiquement Relais Outlook à l'ouverture de session Windows"
+                  IsChecked="{Binding LaunchAtStartup}"
+                  IsEnabled="{Binding IsUpdatingStartup, Converter={StaticResource InvBool}}"
+                  Margin="0,4,0,10" />
+
+        <StackPanel Margin="24,0,0,0">
+          <CheckBox Content="Démarrer discrètement en arrière-plan dans la zone de notification (--hidden)"
+                    IsChecked="{Binding StartMinimizedToTray}"
+                    IsEnabled="{Binding LaunchAtStartup}"
+                    Margin="0,0,0,8" />
+
+          <CheckBox Content="Activer automatiquement l'écoute NewMailEx au lancement"
+                    IsChecked="{Binding AutoStartListenerOnLaunch}"
+                    IsEnabled="{Binding LaunchAtStartup}"
+                    Margin="0,0,0,12" />
+
+          <TextBlock Text="Méthode d'enregistrement sans droits administrateur :" FontSize="12"
+                     Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+          <ComboBox ItemsSource="{Binding StartupStrategyOptions}"
+                    SelectedValue="{Binding StartupStrategy}"
+                    SelectedValuePath="Strategy"
+                    DisplayMemberPath="Label"
+                    Height="34" MaxWidth="560" HorizontalAlignment="Left" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- Carte 4 : Règles d'exécution MAPI et domaines exclus -->
+    <Border Style="{StaticResource CardBorderStyle}" Padding="20">
+      <StackPanel>
+        <TextBlock Text="Règles d'exécution MAPI et filtrage" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,4" />
+        <TextBlock Text="Ces règles s'appliquent à l'écoute temps réel NewMailEx, aux transferts manuels, aux archives/.pst et aux scripts exportés."
+                   Style="{StaticResource MutedTextStyle}" Margin="0,0,0,16" />
+
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="24" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+
+          <!-- Colonne gauche : Cases à cocher MAPI -->
+          <StackPanel Grid.Column="0">
+            <CheckBox Content="Marquer le message d'origine comme lu (UnRead = false)"
+                      IsChecked="{Binding MarkAsRead}" Margin="0,0,0,10" />
+            <CheckBox Content="Traiter uniquement les emails standard (Classe 43 / IPM.Note)"
+                      IsChecked="{Binding OnlyStandardMailClass43}" Margin="0,0,0,10" />
+            <CheckBox Content="Éviter les doublons (catégorie RelaisOutlookTransfere)"
+                      IsChecked="{Binding SkipAlreadyForwarded}" Margin="0,0,0,10" />
+            <CheckBox Content="Proposer la redirection après un scan d'archives ou montage .pst"
+                      IsChecked="{Binding AutoPromptArchivesOnScan}" />
+          </StackPanel>
+
+          <!-- Colonne droite : Intervalle de veille + Domaines exclus -->
+          <StackPanel Grid.Column="2">
+            <TextBlock Text="Intervalle de veille de sécurité (secondes, 5 à 600)" FontSize="12.5" FontWeight="Medium" Margin="0,0,0,6" />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+              <TextBox Width="90" Text="{Binding PollingIntervalSec, UpdateSourceTrigger=LostFocus}"
+                       Style="{StaticResource ModernTextBoxStyle}" FontFamily="Consolas" />
+              <TextBlock Text="Valeur recommandée : 60 secondes" Style="{StaticResource MutedTextStyle}"
+                         VerticalAlignment="Center" Margin="12,0,0,0" />
+            </StackPanel>
+
+            <TextBlock Text="Domaines expéditeurs à exclure du transfert" FontSize="12.5" FontWeight="Medium" Margin="0,0,0,6" />
+            <Grid Margin="0,0,0,10">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <TextBox Grid.Column="0" Text="{Binding DomainInput, UpdateSourceTrigger=PropertyChanged}"
+                       Tag="ex. newsletter-spam.com"
+                       ToolTip="ex. newsletter-spam.com"
+                       Style="{StaticResource ModernTextBoxStyle}" />
+              <Button Grid.Column="2" Content="Exclure" Command="{Binding AddExcludedDomainCommand}"
+                      Style="{StaticResource SecondaryButtonStyle}" />
+            </Grid>
+
+            <TextBlock Text="Aucun domaine exclu : tous les expéditeurs sont transférés."
+                       Style="{StaticResource MutedTextStyle}"
+                       Visibility="{Binding HasNoExcludedDomains, Converter={StaticResource BoolToVis}}" />
+
+            <ItemsControl ItemsSource="{Binding ExcludedDomains}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Background="{DynamicResource SurfaceSubtleBrush}" CornerRadius="5" Padding="8,4" Margin="0,0,8,6">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock FontFamily="Consolas" FontSize="12" VerticalAlignment="Center">
+                        <Run Text="@" /><Run Text="{Binding Mode=OneWay}" />
+                      </TextBlock>
+                      <Button Content="✕"
+                              Command="{Binding DataContext.RemoveExcludedDomainCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                              CommandParameter="{Binding}"
+                              Style="{StaticResource GhostDangerButtonStyle}" Padding="4,0" Margin="6,0,0,0" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

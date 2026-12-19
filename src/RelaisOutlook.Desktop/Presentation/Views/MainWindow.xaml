@@ -1,0 +1,240 @@
+<!-- Fenêtre principale Relais Outlook : barre latérale, barre supérieure d'écoute et zone de vues -->
+<Window x:Class="RelaisOutlook.Desktop.Presentation.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:RelaisOutlook.Desktop.Presentation.Views"
+        Title="Relais Outlook — Gestionnaire de redirection et d'archives"
+        Width="1360"
+        Height="860"
+        MinWidth="1024"
+        MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource AppBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <!-- Colonne fixe gauche : Barre latérale de navigation -->
+      <ColumnDefinition Width="260" />
+      <!-- Colonne principale extensible : TopBar + contenu -->
+      <ColumnDefinition Width="*" />
+    </Grid.ColumnDefinitions>
+
+    <!-- ================================================================ -->
+    <!-- BARRE LATÉRALE GAUCHE (NAVIGATION, STATUT ÉCOUTE, THÈME)          -->
+    <!-- ================================================================ -->
+    <Border Grid.Column="0"
+            Background="{DynamicResource SurfaceBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="0,0,1,0">
+      <DockPanel>
+        <!-- En-tête de marque Relais Outlook -->
+        <Border DockPanel.Dock="Top"
+                Height="58"
+                Padding="18,0"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,0,1">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Border Width="30" Height="30" CornerRadius="6" Background="{DynamicResource AccentBrush}" Margin="0,0,10,0">
+              <TextBlock Text="✉" Foreground="White" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="Relais Outlook" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+              <TextBlock Text=".NET 9 · Sans droits admin" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- Pied de barre latérale : statut NewMailEx, mode de liaison et bouton thème -->
+        <Border DockPanel.Dock="Bottom"
+                Padding="16"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,1,0,0">
+          <StackPanel>
+            <Grid Margin="0,0,0,6">
+              <TextBlock Text="Écoute NewMailEx" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" />
+              <TextBlock Text="{Binding ListenerStatusText}" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold"
+                         Foreground="{DynamicResource AccentForegroundBrush}" />
+            </Grid>
+            <Grid Margin="0,0,0,12">
+              <TextBlock Text="Liaison" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" />
+              <TextBlock Text="{Binding ConnectionModeLabel}" HorizontalAlignment="Right" FontSize="12"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+            </Grid>
+
+            <Button Content="{Binding ThemeToggleButtonLabel}"
+                    Command="{Binding ToggleDarkModeCommand}"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    HorizontalAlignment="Stretch" />
+
+            <Button Content="Réduire dans la zone de notification"
+                    Click="OnMinimizeToTrayClick"
+                    Style="{StaticResource GhostAccentButtonStyle}"
+                    HorizontalAlignment="Stretch"
+                    Margin="0,6,0,0" />
+          </StackPanel>
+        </Border>
+
+        <!-- Boutons des 5 sections de navigation -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,16">
+          <StackPanel>
+            <!-- Section 1 : Transferts récents -->
+            <Button Command="{Binding SelectSectionCommand}" CommandParameter="Transfers"
+                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,6" HorizontalContentAlignment="Stretch">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Transferts récents" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="1" Text="{Binding TransferredCount}" VerticalAlignment="Center" FontFamily="Consolas"
+                           Foreground="{DynamicResource AccentForegroundBrush}" FontWeight="SemiBold" />
+              </Grid>
+            </Button>
+
+            <!-- Section 2 : Redirections & Règles -->
+            <Button Command="{Binding SelectSectionCommand}" CommandParameter="Recipients"
+                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,6" HorizontalContentAlignment="Stretch">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Redirections &amp; Règles" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="1" Text="{Binding ActiveRecipientsCount}" VerticalAlignment="Center" FontFamily="Consolas"
+                           Foreground="{DynamicResource AccentForegroundBrush}" FontWeight="SemiBold" />
+              </Grid>
+            </Button>
+
+            <!-- Section 3 : Boîtes Outlook -->
+            <Button Command="{Binding SelectSectionCommand}" CommandParameter="Mailboxes"
+                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,6" HorizontalContentAlignment="Stretch">
+              <TextBlock Text="Boîtes Outlook" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </Button>
+
+            <!-- Section 4 : Archives & PST -->
+            <Button Command="{Binding SelectSectionCommand}" CommandParameter="Archives"
+                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,6" HorizontalContentAlignment="Stretch">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Archives &amp; PST" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="1" Text="{Binding PendingArchivesCount}" VerticalAlignment="Center" FontFamily="Consolas"
+                           Visibility="{Binding HasPendingArchives, Converter={StaticResource BoolToVis}}"
+                           Foreground="{DynamicResource WarningBrush}" FontWeight="SemiBold" />
+              </Grid>
+            </Button>
+
+            <!-- Section 5 : Déploiement Bureau -->
+            <Button Command="{Binding SelectSectionCommand}" CommandParameter="Desktop"
+                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,6" HorizontalContentAlignment="Stretch">
+              <TextBlock Text="Déploiement Bureau" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </Button>
+
+            <!-- Séparateur visuel avant le guide d'utilisation -->
+            <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="4,8,4,10" />
+
+            <!-- Section 6 : Guide & Documentation -->
+            <Button Command="{Binding SelectSectionCommand}" CommandParameter="Documentation"
+                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,6" HorizontalContentAlignment="Stretch">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Guide &amp; Documentation" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="1" Text="?" VerticalAlignment="Center" FontFamily="Consolas"
+                           Foreground="{DynamicResource AccentForegroundBrush}" FontWeight="Bold" />
+              </Grid>
+            </Button>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- ================================================================ -->
+    <!-- ZONE PRINCIPALE DROITE : TOPBAR + BANDEAU NOTICE + VUE ACTIVE     -->
+    <!-- ================================================================ -->
+    <DockPanel Grid.Column="1">
+      <!-- Barre supérieure avec fil d'Ariane et bouton Démarrer/Arrêter l'écoute -->
+      <Border DockPanel.Dock="Top"
+              Height="58"
+              Padding="24,0"
+              Background="{DynamicResource SurfaceBrush}"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="0,0,0,1">
+        <Grid>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="Relais Outlook" Foreground="{DynamicResource TextMutedBrush}" FontSize="13.5" />
+            <TextBlock Text=" / " Foreground="{DynamicResource BorderStrongBrush}" FontSize="13.5" Margin="4,0" />
+            <TextBlock Text="{Binding ActiveSectionBreadcrumb}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="14" FontWeight="SemiBold" />
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <!-- Bouton bleu Démarrer l'écoute (visible quand en veille) -->
+            <Button Content="▶  Démarrer l'écoute"
+                    Command="{Binding ToggleListenerCommand}"
+                    ToolTip="{Binding ListenerToggleTooltip}"
+                    ToolTipService.ShowOnDisabled="True"
+                    Visibility="{Binding IsListening, Converter={StaticResource InvBoolToVis}}"
+                    Style="{StaticResource PrimaryButtonStyle}" />
+
+            <!-- Bouton rouge Arrêter l'écoute (visible quand actif) -->
+            <Button Content="■  Arrêter l'écoute"
+                    Command="{Binding ToggleListenerCommand}"
+                    ToolTip="{Binding ListenerToggleTooltip}"
+                    Visibility="{Binding IsListening, Converter={StaticResource BoolToVis}}"
+                    Style="{StaticResource DangerButtonStyle}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Contenu défilable principal -->
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="28,22">
+        <StackPanel MaxWidth="1180">
+          <!-- Bandeau de notification contextuel -->
+          <Border Style="{StaticResource CardBorderStyle}"
+                  Padding="16,11"
+                  Margin="0,0,0,18"
+                  Visibility="{Binding NoticeMessage, Converter={StaticResource StringToVis}}">
+            <Grid>
+              <TextBlock Text="{Binding NoticeMessage}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13" />
+              <Button Content="Fermer"
+                      Command="{Binding DismissNoticeCommand}"
+                      Style="{StaticResource GhostAccentButtonStyle}"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <!-- Vue 1 : Transferts récents -->
+          <views:RecentTransfersView DataContext="{Binding RecentTransfers}"
+                                     Visibility="{Binding DataContext.ActiveSection, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EqualsToVis}, ConverterParameter=Transfers}" />
+
+          <!-- Vue 2 : Redirections & Règles -->
+          <views:RecipientsView DataContext="{Binding Recipients}"
+                                Visibility="{Binding DataContext.ActiveSection, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EqualsToVis}, ConverterParameter=Recipients}" />
+
+          <!-- Vue 3 : Boîtes Outlook -->
+          <views:MailboxesView DataContext="{Binding Mailboxes}"
+                               Visibility="{Binding DataContext.ActiveSection, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EqualsToVis}, ConverterParameter=Mailboxes}" />
+
+          <!-- Vue 4 : Archives & PST -->
+          <views:ArchivesView DataContext="{Binding Archives}"
+                              Visibility="{Binding DataContext.ActiveSection, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EqualsToVis}, ConverterParameter=Archives}" />
+
+          <!-- Vue 5 : Déploiement Bureau -->
+          <views:DesktopDeployView DataContext="{Binding DesktopDeploy}"
+                                   Visibility="{Binding DataContext.ActiveSection, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EqualsToVis}, ConverterParameter=Desktop}" />
+
+          <!-- Vue 6 : Guide & Documentation -->
+          <views:DocumentationView DataContext="{Binding Documentation}"
+                                   Visibility="{Binding DataContext.ActiveSection, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EqualsToVis}, ConverterParameter=Documentation}" />
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
+  </Grid>
+</Window>

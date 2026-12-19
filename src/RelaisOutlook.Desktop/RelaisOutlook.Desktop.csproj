@@ -1,0 +1,39 @@
+<!-- Application Bureau Windows 10 & Windows 11 : WPF + System Tray WinForms inclus dans le SDK Desktop .NET -->
+<!-- Zéro package NuGet externe, zéro droit administrateur requis (manifeste asInvoker) -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Propriétés de l'exécutable bureau Windows -->
+  <PropertyGroup>
+    <!-- Génère un exécutable graphique Windows sans fenêtre console noire -->
+    <OutputType>WinExe</OutputType>
+    <!-- Cible Windows Desktop .NET 9 (compatible Windows 10 et Windows 11) -->
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <!-- Évite toute lecture registre HKLM lors de la compilation sur poste restreint -->
+    <TargetPlatformDisplayName>Windows 10.0</TargetPlatformDisplayName>
+    <!-- Active WPF (inclus nativement dans Microsoft.WindowsDesktop.App) -->
+    <UseWPF>true</UseWPF>
+    <!-- Active WinForms uniquement pour NotifyIcon (icône System Tray native sans NuGet) -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- Espace de noms racine -->
+    <RootNamespace>RelaisOutlook.Desktop</RootNamespace>
+    <!-- Nom de l'exécutable final -->
+    <AssemblyName>RelaisOutlook</AssemblyName>
+    <!-- Manifeste explicite asInvoker garantissant qu'aucune élévation UAC admin n'est demandée -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Active l'inclusion des bibliothèques natives lors d'une publication mono-fichier autonome -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Active l'accès complet aux contrôles haute résolution sur Windows 10/11 -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <!-- Retire System.Windows.Forms des usings implicites pour éviter toute ambiguïté avec WPF (seul SystemTrayController l'importe explicitement) -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+  </ItemGroup>
+
+  <!-- Références internes vers les couches cross-platform -->
+  <ItemGroup>
+    <ProjectReference Include="..\RelaisOutlook.Domain\RelaisOutlook.Domain.csproj" />
+    <ProjectReference Include="..\RelaisOutlook.Application\RelaisOutlook.Application.csproj" />
+    <ProjectReference Include="..\RelaisOutlook.Infrastructure\RelaisOutlook.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,17 @@
+<!-- Point d'entrée XAML de l'application bureau WPF Relais Outlook (zéro NuGet) -->
+<Application x:Class="RelaisOutlook.Desktop.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ShutdownMode="OnExplicitShutdown">
+  <!-- Dictionnaires de ressources chargés au démarrage (thème clair par défaut + styles partagés) -->
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <!-- Thème actif (remplacé dynamiquement lors du basculement Clair / Sombre) -->
+        <ResourceDictionary Source="Presentation/Themes/LightTheme.xaml" />
+        <!-- Styles partagés et convertisseurs globaux -->
+        <ResourceDictionary Source="Presentation/Themes/SharedStyles.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>

@@ -1,0 +1,259 @@
+<!-- Vue 4 : Archives Outlook en ligne, gestionnaire d'anciens fichiers .pst, progression de lot et sélection multiple -->
+<UserControl x:Class="RelaisOutlook.Desktop.Presentation.Views.ArchivesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel>
+    <!-- En-tête + bouton Scanner les archives -->
+    <Grid Margin="0,0,0,18">
+      <StackPanel>
+        <TextBlock Text="Archives Outlook et anciens fichiers .pst" Style="{StaticResource PageTitleStyle}" />
+        <TextBlock Text="{Binding HeaderSummary}" Style="{StaticResource MutedTextStyle}" Margin="0,4,0,0" />
+      </StackPanel>
+
+      <Button Content="{Binding ScanButtonLabel}"
+              Command="{Binding ScanArchivesCommand}"
+              Style="{StaticResource PrimaryButtonStyle}"
+              HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+    </Grid>
+
+    <!-- Carte 1 : Gestionnaire dédié des anciens fichiers .pst -->
+    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,18">
+      <StackPanel>
+        <Border Padding="20,14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+          <StackPanel>
+            <TextBlock Text="Gestion des anciens fichiers d'archives (.pst)" Style="{StaticResource SectionTitleStyle}" />
+            <TextBlock Text="Montez vos anciens fichiers .pst dans Outlook (AddStore) pour parcourir leurs sous-dossiers et rediriger leurs emails."
+                       Style="{StaticResource MutedTextStyle}" Margin="0,2,0,0" />
+          </StackPanel>
+        </Border>
+
+        <StackPanel Margin="20">
+          <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="10" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="10" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBox Grid.Column="0"
+                     Text="{Binding PstPathInput, UpdateSourceTrigger=PropertyChanged}"
+                     FontFamily="Consolas" FontSize="12"
+                     Tag="ex. D:\Sauvegardes\Outlook_Archives_2022.pst"
+                     ToolTip="ex. D:\Sauvegardes\Outlook_Archives_2022.pst"
+                     Style="{StaticResource ModernTextBoxStyle}" />
+
+            <Button Grid.Column="2" Content="Parcourir (.pst)"
+                    Command="{Binding BrowsePstFileCommand}"
+                    Style="{StaticResource SecondaryButtonStyle}" />
+
+            <Button Grid.Column="4" Content="{Binding MountButtonLabel}"
+                    Command="{Binding MountPstCommand}"
+                    Style="{StaticResource PrimaryButtonStyle}" />
+          </Grid>
+
+          <Grid>
+            <CheckBox Content="Démonter automatiquement le fichier .pst d'Outlook après redirection"
+                      IsChecked="{Binding UnmountAfterForward}" />
+            <TextBlock Text="{Binding PstError}"
+                       Visibility="{Binding PstError, Converter={StaticResource StringToVis}}"
+                       Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold" FontSize="12"
+                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+          </Grid>
+
+          <!-- Liste des fichiers .pst actuellement montés -->
+          <ItemsControl ItemsSource="{Binding PstRows}"
+                        Visibility="{Binding HasPstFiles, Converter={StaticResource BoolToVis}}"
+                        Margin="0,16,0,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Padding="0,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                  <Grid>
+                    <StackPanel Margin="0,0,260,0">
+                      <TextBlock Text="{Binding Model.FileName}" FontWeight="SemiBold" FontSize="13.5" />
+                      <TextBlock Text="{Binding Model.FilePath}" FontFamily="Consolas" FontSize="11"
+                                 Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding MetaSummary}" Style="{StaticResource MutedTextStyle}" FontSize="12" Margin="0,2,0,0" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                      <Button Content="{Binding RedirectButtonLabel}"
+                              Command="{Binding DataContext.RedirectPstCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                              CommandParameter="{Binding}"
+                              Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" />
+                      <Button Content="Démonter"
+                              Command="{Binding DataContext.UnmountPstCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                              CommandParameter="{Binding Model.Id}"
+                              Style="{StaticResource GhostDangerButtonStyle}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- Carte 2 : Panneau de progression en direct pendant un lot -->
+    <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,18"
+            Visibility="{Binding IsBatchActive, Converter={StaticResource BoolToVis}}">
+      <StackPanel>
+        <Grid Margin="0,0,0,12">
+          <StackPanel>
+            <TextBlock Text="{Binding BatchHeaderTitle}" Style="{StaticResource SectionTitleStyle}" />
+            <TextBlock Text="{Binding BatchCurrentSubject}" Style="{StaticResource MutedTextStyle}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Button Content="{Binding BatchPauseButtonLabel}"
+                    Command="{Binding TogglePauseBatchCommand}"
+                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" />
+            <Button Content="Annuler"
+                    Command="{Binding CancelBatchCommand}"
+                    Style="{StaticResource DangerButtonStyle}" />
+          </StackPanel>
+        </Grid>
+
+        <ProgressBar Minimum="0" Maximum="100" Value="{Binding BatchProgressPercent, Mode=OneWay}"
+                     Height="8" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,8" />
+
+        <TextBlock Text="{Binding BatchStatsLine}" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+      </StackPanel>
+    </Border>
+
+    <!-- Carte 3 : Invitation contextuelle à tout rediriger -->
+    <Border Style="{StaticResource CardBorderStyle}" Padding="18" Margin="0,0,0,18"
+            Visibility="{Binding ShowContextualBanner, Converter={StaticResource BoolToVis}}">
+      <Grid>
+        <StackPanel Margin="0,0,180,0">
+          <TextBlock Text="{Binding ContextualBannerTitle}" FontWeight="SemiBold" FontSize="14" />
+          <TextBlock Text="{Binding ContextualBannerSubtitle}" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,3,0,0" />
+        </StackPanel>
+
+        <Button Content="{Binding RedirectAllButtonLabel}"
+                Command="{Binding RedirectAllPendingCommand}"
+                Style="{StaticResource PrimaryButtonStyle}"
+                HorizontalAlignment="Right" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <!-- Carte 4 : Tableau des emails d'archives et .pst avec filtres et sélection multiple -->
+    <Border Style="{StaticResource CardBorderStyle}">
+      <StackPanel>
+        <Border Padding="14,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+          <DockPanel LastChildFill="False">
+            <WrapPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+              <TextBox Width="210" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                       Tag="Filtrer les archives et .pst..."
+                       ToolTip="Filtrer les archives et .pst..."
+                       Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,8,0" />
+
+              <ComboBox Width="210" Height="34"
+                        ItemsSource="{Binding FolderOptions}"
+                        SelectedValue="{Binding SelectedFolderId}"
+                        SelectedValuePath="Id"
+                        DisplayMemberPath="DisplayName"
+                        Margin="0,0,8,0" />
+
+              <Button Content="Toutes sources" Command="{Binding SetSourceFilterCommand}" CommandParameter="all"
+                      Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" />
+              <Button Content=".pst" Command="{Binding SetSourceFilterCommand}" CommandParameter="pst"
+                      Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" />
+              <Button Content="En ligne" Command="{Binding SetSourceFilterCommand}" CommandParameter="online"
+                      Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,10,0" />
+
+              <Button Content="Tous" Command="{Binding SetStatusFilterCommand}" CommandParameter="all"
+                      Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" />
+              <Button Content="À rediriger" Command="{Binding SetStatusFilterCommand}" CommandParameter="pending"
+                      Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" />
+              <Button Content="Redirigés" Command="{Binding SetStatusFilterCommand}" CommandParameter="forwarded"
+                      Style="{StaticResource SecondaryButtonStyle}" />
+            </WrapPanel>
+
+            <Button DockPanel.Dock="Right"
+                    Content="{Binding RedirectSelectedButtonLabel}"
+                    Command="{Binding RedirectSelectedCommand}"
+                    Style="{StaticResource PrimaryButtonStyle}" />
+          </DockPanel>
+        </Border>
+
+        <!-- Barre Tout sélectionner -->
+        <Border Padding="14,8" Background="{DynamicResource SurfaceSubtleBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                Visibility="{Binding IsEmpty, Converter={StaticResource InvBoolToVis}}">
+          <Grid>
+            <Button Content="Tout sélectionner / désélectionner"
+                    Command="{Binding ToggleSelectAllVisibleCommand}"
+                    Style="{StaticResource GhostAccentButtonStyle}" HorizontalAlignment="Left" />
+            <TextBlock Text="Message archivé · Dossier / .pst · Date · Taille · Statut"
+                       Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+          </Grid>
+        </Border>
+
+        <StackPanel Margin="20,36" HorizontalAlignment="Center"
+                    Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}">
+          <TextBlock Text="Aucun email d'archive ou .pst trouvé pour ce filtre" FontWeight="SemiBold" HorizontalAlignment="Center" />
+          <TextBlock Text="Montez un ancien fichier .pst ci-dessus ou réinitialisez les filtres."
+                     Style="{StaticResource MutedTextStyle}" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <ItemsControl ItemsSource="{Binding FilteredArchiveEmails}"
+                      Visibility="{Binding IsEmpty, Converter={StaticResource InvBoolToVis}}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Padding="14,11" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="34" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="90" />
+                    <ColumnDefinition Width="75" />
+                    <ColumnDefinition Width="95" />
+                  </Grid.ColumnDefinitions>
+
+                  <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" />
+
+                  <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="0" Text="{Binding Subject}" FontWeight="SemiBold" FontSize="13"
+                                 TextTrimming="CharacterEllipsis" ToolTip="{Binding Subject}" />
+                      <TextBlock Grid.Column="1" Text=" 📎" Visibility="{Binding HasAttachments, Converter={StaticResource BoolToVis}}"
+                                 Foreground="{DynamicResource TextMutedBrush}" />
+                    </Grid>
+                    <TextBlock Text="{Binding SenderWithSourceLine}"
+                               ToolTip="{Binding SenderWithSourceLine}"
+                               TextTrimming="CharacterEllipsis"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="0,2,0,0" />
+                  </StackPanel>
+
+                  <TextBlock Grid.Column="2" Text="{Binding FolderPath}" FontFamily="Consolas" FontSize="11"
+                             Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis"
+                             ToolTip="{Binding FolderPath}" VerticalAlignment="Center" Margin="0,0,8,0" />
+
+                  <TextBlock Grid.Column="3" Text="{Binding ReceivedDateShortDisplay}" FontFamily="Consolas" FontSize="11.5"
+                             Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+
+                  <TextBlock Grid.Column="4" FontFamily="Consolas" FontSize="11.5"
+                             Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Run Text="{Binding SizeKB, Mode=OneWay}" /><Run Text=" Ko" />
+                  </TextBlock>
+
+                  <TextBlock Grid.Column="5" Text="{Binding ArchiveStatusDisplay}" FontSize="12" FontWeight="SemiBold"
+                             Foreground="{DynamicResource AccentForegroundBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

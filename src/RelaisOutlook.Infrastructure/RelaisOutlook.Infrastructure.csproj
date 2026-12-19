@@ -1,0 +1,19 @@
+<!-- Couche Infrastructure : persistance JSON, pont Outlook COM natif, démarrage sans admin, export ZIP/PS1 -->
+<!-- 100 % .NET cross-platform sans aucun package NuGet externe -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Propriétés de compilation -->
+  <PropertyGroup>
+    <!-- Cible cross-platform .NET 9 (les appels COM/Win32 sont protégés par OperatingSystem.IsWindows()) -->
+    <TargetFramework>net9.0</TargetFramework>
+    <!-- Espace de noms racine -->
+    <RootNamespace>RelaisOutlook.Infrastructure</RootNamespace>
+    <!-- Nom de l'assembly généré -->
+    <AssemblyName>RelaisOutlook.Infrastructure</AssemblyName>
+  </PropertyGroup>
+
+  <!-- Références internes vers Domaine et Application uniquement -->
+  <ItemGroup>
+    <ProjectReference Include="..\RelaisOutlook.Domain\RelaisOutlook.Domain.csproj" />
+    <ProjectReference Include="..\RelaisOutlook.Application\RelaisOutlook.Application.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,162 @@
+<!-- Vue 5 : Déploiement Bureau Windows 10/11, diagnostic Outlook COM, démarrage sans admin, exports .zip/.ps1 et inspecteur de code -->
+<UserControl x:Class="RelaisOutlook.Desktop.Presentation.Views.DesktopDeployView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel>
+    <!-- En-tête -->
+    <StackPanel Margin="0,0,0,18">
+      <TextBlock Text="Déploiement Bureau Windows 10 et Windows 11" Style="{StaticResource PageTitleStyle}" />
+      <TextBlock Text="Reliez l'application en COM/MAPI natif (zéro bibliothèque externe, zéro droit admin), configurez le démarrage et exportez vos packs."
+                 Style="{StaticResource MutedTextStyle}" Margin="0,4,0,0" />
+    </StackPanel>
+
+    <!-- Ligne 1 : Liaison Windows COM/Agent + Interrupteur rapide démarrage Windows -->
+    <Grid Margin="0,0,0,18">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="2*" />
+        <ColumnDefinition Width="18" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+
+      <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="20">
+        <StackPanel>
+          <TextBlock Text="Liaison directe avec votre poste Windows 10 / Windows 11" Style="{StaticResource SectionTitleStyle}" />
+          <TextBlock Text="{Binding ConnectionStatusLabel}" FontWeight="SemiBold" FontSize="12.5"
+                     Foreground="{DynamicResource AccentForegroundBrush}" Margin="0,4,0,2" />
+          <TextBlock Text="{Binding EnvironmentDetailsLine}" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,14" />
+
+          <TextBlock Text="Pont HTTP local facultatif (inutile en mode COM natif ; réservé au script Relais-Outlook-Agent.ps1 sur 127.0.0.1) :"
+                     FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6" />
+
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="10" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="10" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBox Grid.Column="0" Text="{Binding AgentUrlInput, UpdateSourceTrigger=PropertyChanged}"
+                     Tag="http://127.0.0.1:47891 (agent pont local optionnel)"
+                     ToolTip="Optionnel : adresse locale (localhost) et port TCP d'un agent pont PowerShell (Relais-Outlook-Agent.ps1). En usage normal, cliquez sur « Reconnecter COM natif »."
+                     FontFamily="Consolas" FontSize="12" Style="{StaticResource ModernTextBoxStyle}" />
+
+            <Button Grid.Column="2" Content="Reconnecter COM natif"
+                    Command="{Binding ReconnectNativeComCommand}"
+                    ToolTip="Connexion directe recommandée vers Microsoft Outlook Classic (n'utilise pas le champ URL)."
+                    Style="{StaticResource PrimaryButtonStyle}" />
+
+            <Button Grid.Column="4" Content="{Binding TestButtonLabel}"
+                    Command="{Binding TestConnectionCommand}"
+                    ToolTip="Teste uniquement si un script Relais-Outlook-Agent.ps1 répond sur l'URL locale saisie."
+                    Style="{StaticResource SecondaryButtonStyle}" />
+          </Grid>
+
+          <TextBlock Text="{Binding ConnectionFeedback}"
+                     Visibility="{Binding ConnectionFeedback, Converter={StaticResource StringToVis}}"
+                     FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0" />
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" Padding="20">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Démarrage avec Windows" Style="{StaticResource SectionTitleStyle}" />
+            <TextBlock Text="Lance automatiquement Relais Outlook à l'ouverture de session Windows 10 et Windows 11 sans aucun droit administrateur."
+                       Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
+          </StackPanel>
+
+          <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,14,0,0">
+            <CheckBox Content="{Binding StartupSwitchLabel}" IsChecked="{Binding LaunchAtStartup}" />
+          </Border>
+        </DockPanel>
+      </Border>
+    </Grid>
+
+    <!-- Ligne 2 : 3 packs d'export natifs (ZIP via System.IO.Compression + PS1) -->
+    <Grid Margin="0,0,0,18">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="14" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="14" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+
+      <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="18">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+            <TextBlock Text="Pack Scripts Windows 10/11 (.zip)" Style="{StaticResource SectionTitleStyle}" FontSize="14" />
+            <TextBlock Text="Contient le lanceur portable, les scripts d'activation/désactivation démarrage utilisateur sans admin et le script autonome."
+                       Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
+          </StackPanel>
+          <Button DockPanel.Dock="Bottom" Content="Exporter le pack Windows (.zip)"
+                  Command="{Binding ExportAgentZipCommand}" Style="{StaticResource PrimaryButtonStyle}" />
+        </DockPanel>
+      </Border>
+
+      <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" Padding="18">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+            <TextBlock Text="Script PowerShell autonome (.ps1)" Style="{StaticResource SectionTitleStyle}" FontSize="14" />
+            <TextBlock Text="{Binding StandaloneDescription}"
+                       Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
+          </StackPanel>
+          <Button DockPanel.Dock="Bottom" Content="Exporter Relais-Outlook.ps1"
+                  Command="{Binding ExportStandalonePs1Command}" Style="{StaticResource SecondaryButtonStyle}" />
+        </DockPanel>
+      </Border>
+
+      <Border Grid.Column="4" Style="{StaticResource CardBorderStyle}" Padding="18">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+            <TextBlock Text="Pack Portable Sans Admin (.zip)" Style="{StaticResource SectionTitleStyle}" FontSize="14" />
+            <TextBlock Text="Guide de déploiement dans %LOCALAPPDATA%\RelaisOutlook + scripts d'activation Startup utilisateur sans élévation UAC."
+                       Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
+          </StackPanel>
+          <Button DockPanel.Dock="Bottom" Content="Exporter le pack Portable (.zip)"
+                  Command="{Binding ExportPortableZipCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+        </DockPanel>
+      </Border>
+    </Grid>
+
+    <!-- Ligne 3 : Inspecteur de scripts générés en direct -->
+    <Border Style="{StaticResource CardBorderStyle}">
+      <StackPanel>
+        <Border Padding="14,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+          <Grid>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+              <Button Content="Script autonome (.ps1)" Command="{Binding SelectPreviewTabCommand}" CommandParameter="standalone"
+                      Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" />
+              <Button Content="Agent pont local (.ps1)" Command="{Binding SelectPreviewTabCommand}" CommandParameter="agent"
+                      Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" />
+              <Button Content="Démarrage sans admin (.bat)" Command="{Binding SelectPreviewTabCommand}" CommandParameter="startup"
+                      Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" />
+              <Button Content="Lanceur (.bat)" Command="{Binding SelectPreviewTabCommand}" CommandParameter="launcher"
+                      Style="{StaticResource SecondaryButtonStyle}" />
+            </StackPanel>
+
+            <Button Content="{Binding CopyButtonLabel}"
+                    Command="{Binding CopyCodeCommand}"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    HorizontalAlignment="Right" />
+          </Grid>
+        </Border>
+
+        <TextBox Text="{Binding CurrentCodePreview, Mode=OneWay}"
+                 IsReadOnly="True"
+                 AcceptsReturn="True"
+                 FontFamily="Consolas"
+                 FontSize="12"
+                 Height="340"
+                 Padding="14"
+                 BorderThickness="0"
+                 Background="{DynamicResource CodeBackgroundBrush}"
+                 Foreground="{DynamicResource TextPrimaryBrush}"
+                 HorizontalScrollBarVisibility="Auto"
+                 VerticalScrollBarVisibility="Auto" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

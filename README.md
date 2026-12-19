@@ -1,0 +1,129 @@
+# Relais Outlook
+
+> **Redirection automatique multi-boîtes et transfert d'archives `.pst` pour Microsoft Outlook Classic & Exchange — Windows 10 & Windows 11, sans droits administrateur et sans aucune dépendance externe.**
+
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows)
+![.NET 9](https://img.shields.io/badge/.NET-9.0%20Desktop-512BD4?style=flat-square&logo=dotnet)
+![Zéro NuGet](https://img.shields.io/badge/NuGet-0%20d%C3%A9pendance%20externe-107C10?style=flat-square)
+![Sans Admin](https://img.shields.io/badge/Droits%20Admin-Non%20requis%20(asInvoker)-0F6CBD?style=flat-square)
+![Multi-boîtes](https://img.shields.io/badge/Outlook-Multi--bo%C3%AEtes%20%26%20Exchange-0F6CBD?style=flat-square)
+
+---
+
+## Téléchargement & Installation rapide (sans connaissances techniques)
+
+Vous n'avez pas besoin de savoir coder ni de parcourir les fichiers de ce dépôt pour utiliser l'application.
+
+### 1. Télécharger l'application prête à l'emploi
+
+| Pack | Contenu | Lien direct |
+| --- | --- | --- |
+| **Application Windows 64 bits (Recommandé)** | `RelaisOutlook.exe` + installeur et désinstalleur sans admin | [**Télécharger RelaisOutlook-v2.0.0-win-x64-portable.zip**](https://github.com/GreenEye95/relais-outlook/releases/latest/download/RelaisOutlook-v2.0.0-win-x64-portable.zip) |
+| **Toutes les versions (Releases)** | Notes de version et archives téléchargeables | [**Ouvrir la page des téléchargements**](https://github.com/GreenEye95/relais-outlook/releases/latest) |
+
+> **Prérequis gratuit (si Windows vous le demande au premier lancement)** :  
+> Installer le [**Runtime .NET 9 Desktop (Windows x64)**](https://dotnet.microsoft.com/fr-fr/download/dotnet/9.0) depuis le site officiel Microsoft *(inutile s'il est déjà présent sur votre PC ou si vous utilisez une version autonome self-contained)*.
+
+### 2. Installer en 3 clics (aucun droit administrateur requis)
+
+1. **Décompressez** le fichier `.zip` téléchargé *(clic droit → Extraire tout…)*.
+2. **Double-cliquez sur `Installer-Sans-Admin.bat`** *(ou lancez directement **`RelaisOutlook.exe`** si vous préférez un usage 100 % portable sans rien installer)*.
+   - L'application s'installe uniquement dans votre dossier personnel `%LOCALAPPDATA%\RelaisOutlook`, crée un raccourci **Relais Outlook** sur votre Bureau et vous propose d'activer le démarrage automatique discret avec Windows.
+3. **Dans Relais Outlook** :
+   - Ouvrez l'onglet **Redirections & Règles** et ajoutez une ou plusieurs adresses email destinataires.
+   - Cliquez sur le bouton bleu **`▶ Démarrer l'écoute`** en haut à droite.
+
+C'est tout : vos nouveaux emails sont désormais transférés automatiquement ! Un onglet **Guide & Documentation** intégré directement dans l'application répond ensuite à toutes vos questions pas à pas.
+
+---
+
+## Points forts
+
+- **Fonctionne même quand Outlook est fermé** : tant que le PC est allumé et connecté à Internet (même écran verrouillé `Win + L`), Relais Outlook maintient une session MAPI silencieuse en arrière-plan, synchronise Exchange (`SendAndReceive`) et expédie immédiatement les transferts.
+- **100 % Multi-boîtes & Exchange** : surveille automatiquement la boîte de réception de **toutes vos boîtes actives** configurées dans Outlook (compte principal Exchange/Microsoft 365, comptes secondaires et boîtes partagées) avec résolution des adresses SMTP Exchange.
+- **Zéro droit administrateur** : manifeste `asInvoker`, installation dans `%LOCALAPPDATA%\RelaisOutlook`, démarrage automatique via le dossier Démarrage utilisateur (`%APPDATA%\...\Startup`) avec option `HKCU\Run`.
+- **Zéro bibliothèque externe** : aucune dépendance NuGet (`0 <PackageReference>`), compilation et fonctionnement 100 % hors-ligne.
+- **Archives en ligne & anciens fichiers `.pst`** : montage MAPI (`AddStore`), scan récursif, sélection multiple, transfert par lot avec **Pause / Reprise / Annuler** et démontage automatique (`RemoveStore`).
+- **Compatible avec vos habitudes Nouvel Outlook** : si vous préférez travailler dans le *Nouvel Outlook*, il suffit de garder un profil *Outlook Classic* configuré une seule fois sur le poste — Relais Outlook utilise son moteur MAPI en arrière-plan sans jamais afficher la fenêtre d'Outlook Classic.
+
+---
+
+## Utilisation quotidienne (cacher, fermer, désinstaller)
+
+| Action | Comment faire ? |
+| --- | --- |
+| **Cacher l'application** *(mode discret)* | Cliquez sur **« Réduire dans la zone de notification »** (en bas à gauche) ou sur la croix **`✕`** pendant que l'écoute est active. L'icône bleue reste près de l'horloge Windows (ou sous le chevron `^`). |
+| **Réafficher la fenêtre** | **Double-cliquez** sur l'icône bleue Relais Outlook près de l'horloge Windows (ou *clic droit → Ouvrir Relais Outlook*). |
+| **Fermer complètement** | Faites un **clic droit** sur l'icône bleue près de l'horloge Windows → **Quitter** *(ou cliquez sur `■ Arrêter l'écoute` puis fermez la fenêtre `✕`)*. |
+| **Désinstaller proprement** | Double-cliquez sur **`Desinstaller-Sans-Admin.bat`** (dans `%LOCALAPPDATA%\RelaisOutlook` ou le dossier téléchargé). Vous pouvez choisir de conserver ou supprimer votre configuration `config.json`. |
+
+---
+
+## Les 6 modules de l'application
+
+1. **Transferts récents** — Historique persistant (250 derniers transferts), recherche, filtres par origine (*Réceptions auto*, *Archives*, *Fichiers `.pst`*), détails dépliables et renvoi manuel (`↻ Renvoyer`).
+2. **Redirections & Règles** — Ajout simple ou groupé de destinataires, activation individuelle, démarrage Windows sans admin (3 stratégies compatibles GPO), règles MAPI (*Marquer comme lu*, *Classe 43 / IPM.Note*, anti-doublon par catégorie `RelaisOutlookTransfere`, intervalle de veille 5–600 s, domaines expéditeurs exclus).
+3. **Boîtes Outlook** — Explorateur maître-détail de vos magasins et dossiers de messagerie (les dossiers techniques/non-mail sont filtrés automatiquement) avec transfert unitaire.
+4. **Archives & PST** — Gestionnaire de fichiers `.pst` (`Parcourir`, `AddStore`, `RemoveStore`), filtres multi-critères, fenêtre de confirmation et barre de progression en direct (*Pause / Reprendre / Annuler*).
+5. **Déploiement Bureau** — Diagnostic Outlook COM/MAPI, reconnexion rapide, export de scripts PowerShell autonomes (`.ps1`) et packs `.zip` natifs, inspecteur de code en direct.
+6. **Guide & Documentation** — Documentation complète intégrée directement dans l'application avec arborescence pliable, recherche instantanée et boutons *Copier*.
+
+---
+
+## Prérequis importants
+
+- **Windows 10 ou Windows 11** (aucun droit administrateur nécessaire).
+- **Microsoft Outlook Classic (Bureau)** installé et configuré avec votre profil Exchange / IMAP *(le « Nouvel Outlook » seul du Microsoft Store n'expose pas l'API COM/MAPI de Microsoft)*.
+- Pour le fonctionnement automatique avec **Outlook fermé** : dans *Panneau de configuration → Mail (Microsoft Outlook) → Afficher les profils*, vérifiez que **« Toujours utiliser ce profil »** est coché.
+
+---
+
+## Espace Développeurs
+
+### Structure de la solution (Clean Architecture · .NET 9 · 0 NuGet)
+
+```text
+RelaisOutlook.sln
+├── nuget.config                      # <clear /> garantissant 0 source NuGet externe
+├── Directory.Build.props             # Règles globales de compilation .NET 9
+├── scripts/
+│   ├── Build-Portable.bat            # Build Release + Tests + Publication portable
+│   ├── Installer-Sans-Admin.bat      # Installation dans %LOCALAPPDATA%\RelaisOutlook
+│   └── Desinstaller-Sans-Admin.bat   # Désinstallation propre côté utilisateur
+├── docs/
+│   ├── INSTALLATION.md               # Guide complet de déploiement sans droits admin
+│   ├── ARCHITECTURE.md               # Architecture Clean Code, COM STA et System Tray
+│   └── GUIDE_MAINTENANCE.md          # Manuel développeur et règles de maintenance
+├── src/
+│   ├── RelaisOutlook.Domain/         # Cœur métier pur cross-platform (net9.0, 0 NuGet)
+│   ├── RelaisOutlook.Application/    # Cas d'usage et abstractions (net9.0, 0 NuGet)
+│   ├── RelaisOutlook.Infrastructure/ # JSON atomique, COM/MAPI C#, Startup 0 admin, ZIP
+│   └── RelaisOutlook.Desktop/        # UI WPF MVVM Fluent (Clair/Sombre) + System Tray
+└── tests/
+    └── RelaisOutlook.Tests/          # Suite autonome de tests unitaires (net9.0, 0 NuGet)
+```
+
+### Démarrer depuis Visual Studio
+
+1. Ouvrez `RelaisOutlook.sln` dans **Visual Studio 2022 (17.12+)** avec le SDK **.NET 9** et la charge de travail **Développement .NET Desktop**.
+2. Faites un clic droit sur **`RelaisOutlook.Desktop`** → **Définir en tant que projet de démarrage**.
+3. Appuyez sur **F5**.
+
+### Compiler, tester et publier hors-ligne (CLI)
+
+```powershell
+# 1. Compiler toute la solution hors-ligne (0 NuGet)
+dotnet build RelaisOutlook.sln -c Release -p:TargetPlatformDisplayName="Windows 10.0"
+
+# 2. Exécuter la suite autonome de tests unitaires (9/9)
+dotnet run --project tests/RelaisOutlook.Tests/RelaisOutlook.Tests.csproj -c Release --no-build
+
+# 3. Publier le package portable ou autonome (self-contained)
+scripts\Build-Portable.bat
+```
+
+### Documentation complémentaire
+
+- [Guide d'installation sans droits administrateur](docs/INSTALLATION.md)
+- [Architecture technique](docs/ARCHITECTURE.md)
+- [Guide de maintenance développeur](docs/GUIDE_MAINTENANCE.md)

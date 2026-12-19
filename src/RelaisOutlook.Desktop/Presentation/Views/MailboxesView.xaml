@@ -1,0 +1,168 @@
+<!-- Vue 3 : Explorateur maître-détail des boîtes Outlook locales (magasins, dossiers et emails) -->
+<UserControl x:Class="RelaisOutlook.Desktop.Presentation.Views.MailboxesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel>
+    <!-- En-tête + bouton Scanner Outlook -->
+    <Grid Margin="0,0,0,18">
+      <StackPanel>
+        <TextBlock Text="Scan des boîtes Outlook locales" Style="{StaticResource PageTitleStyle}" />
+        <TextBlock Text="{Binding HeaderSummary}" Style="{StaticResource MutedTextStyle}" Margin="0,4,0,0" />
+      </StackPanel>
+
+      <Button Content="{Binding ScanButtonLabel}"
+              Command="{Binding ScanMailboxesCommand}"
+              Style="{StaticResource PrimaryButtonStyle}"
+              HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+    </Grid>
+
+    <!-- Explorateur Maître-Détail -->
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="340" />
+        <ColumnDefinition Width="18" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+
+      <!-- Panneau gauche : Magasins et dossiers détectés -->
+      <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" VerticalAlignment="Top">
+        <StackPanel>
+          <Border Padding="14,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+            <Grid>
+              <TextBlock Text="Magasins et dossiers détectés" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center" />
+              <Button Content="Tout afficher"
+                      Command="{Binding SelectFolderCommand}" CommandParameter="all"
+                      Style="{StaticResource GhostAccentButtonStyle}" HorizontalAlignment="Right" />
+            </Grid>
+          </Border>
+
+          <ScrollViewer MaxHeight="660" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding StoreGroups}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Padding="14,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Store.DisplayName}" FontWeight="SemiBold" FontSize="13.5" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding MetaSummary}" Style="{StaticResource MutedTextStyle}" FontSize="11.5" Margin="0,2,0,0" />
+                      <TextBlock Text="{Binding Store.FilePath}" FontFamily="Consolas" FontSize="10.5"
+                                 Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis"
+                                 ToolTip="{Binding Store.FilePath}" Margin="0,2,0,8" />
+
+                      <!-- Liste des dossiers enfants -->
+                      <ItemsControl ItemsSource="{Binding Folders}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Button Command="{Binding DataContext.SelectFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding Id}"
+                                    ToolTip="{Binding FullPath}"
+                                    Style="{StaticResource GhostAccentButtonStyle}"
+                                    HorizontalContentAlignment="Stretch" Margin="0,1">
+                              <Grid>
+                                <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="*" />
+                                  <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="Normal"
+                                           VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <TextBlock Grid.Column="1" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11"
+                                           Foreground="{DynamicResource TextMutedBrush}">
+                                  <Run Text="{Binding UnreadCount, Mode=OneWay}" /><Run Text=" / " /><Run Text="{Binding ItemCount, Mode=OneWay}" />
+                                </TextBlock>
+                              </Grid>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+
+      <!-- Panneau droit : Tableau des messages découverts -->
+      <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" VerticalAlignment="Top">
+        <StackPanel>
+          <Border Padding="14,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+            <Grid>
+              <TextBox Width="300" HorizontalAlignment="Left"
+                       Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                       Tag="Rechercher expéditeur, objet, dossier..."
+                       ToolTip="Rechercher expéditeur, objet, dossier..."
+                       Style="{StaticResource ModernTextBoxStyle}" />
+
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Tous" Command="{Binding SetStatusFilterCommand}" CommandParameter="all"
+                        Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" />
+                <Button Content="Non lus" Command="{Binding SetStatusFilterCommand}" CommandParameter="unread"
+                        Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" />
+                <Button Content="Transférés" Command="{Binding SetStatusFilterCommand}" CommandParameter="forwarded"
+                        Style="{StaticResource SecondaryButtonStyle}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <StackPanel Margin="20,36" HorizontalAlignment="Center"
+                      Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}">
+            <TextBlock Text="Aucun message ne correspond à ce filtre" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="Modifiez votre recherche ou sélectionnez un autre dossier Outlook à gauche."
+                       Style="{StaticResource MutedTextStyle}" Margin="0,4,0,0" />
+          </StackPanel>
+
+          <ItemsControl ItemsSource="{Binding VisibleEmails}"
+                        Visibility="{Binding IsEmpty, Converter={StaticResource InvBoolToVis}}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Padding="14,11" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="130" />
+                      <ColumnDefinition Width="85" />
+                      <ColumnDefinition Width="105" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{Binding Subject}" FontWeight="SemiBold" FontSize="13"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Subject}" />
+                        <TextBlock Grid.Column="1" Text=" 📎" Visibility="{Binding HasAttachments, Converter={StaticResource BoolToVis}}"
+                                   Foreground="{DynamicResource TextMutedBrush}" />
+                      </Grid>
+                      <TextBlock Text="{Binding SenderWithSourceLine}"
+                                 ToolTip="{Binding SenderWithSourceLine}"
+                                 TextTrimming="CharacterEllipsis"
+                                 FontSize="11.5"
+                                 Foreground="{DynamicResource TextMutedBrush}"
+                                 Margin="0,2,0,0" />
+                    </StackPanel>
+
+                    <TextBlock Grid.Column="1" Text="{Binding ReceivedAtFullDisplay}" FontFamily="Consolas" FontSize="11.5"
+                               Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+
+                    <TextBlock Grid.Column="2" Text="{Binding MailboxStatusDisplay}" FontSize="12" FontWeight="Medium"
+                               Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+
+                    <Button Grid.Column="3" Content="Transférer"
+                            Command="{Binding DataContext.ForwardSingleEmailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding EntryId}"
+                            ToolTip="{Binding DataContext.ForwardButtonTooltip, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            ToolTipService.ShowOnDisabled="True"
+                            Style="{StaticResource GhostAccentButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </StackPanel>
+</UserControl>

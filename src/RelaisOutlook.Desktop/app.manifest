@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Manifeste Windows 10 & Windows 11 garantissant l'exécution sans aucun droit administrateur (asInvoker) -->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <!-- Identité de l'assemblage d'application bureau -->
+  <assemblyIdentity version="2.0.0.0" name="RelaisOutlook.Desktop" />
+  <!-- Déclaration UAC explicite : aucune demande d'élévation administrateur -->
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <!-- asInvoker exécute l'application avec les droits utilisateur standard uniquement -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <!-- Déclaration explicite de compatibilité Windows 10 et Windows 11 -->
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- GUID officiel de compatibilité Windows 10 et Windows 11 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+    </application>
+  </compatibility>
+</assembly>

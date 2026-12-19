@@ -1,0 +1,69 @@
+<!-- Fenêtre modale de confirmation avant la redirection d'un lot d'emails d'archives ou .pst -->
+<Window x:Class="RelaisOutlook.Desktop.Presentation.Views.ArchiveRedirectWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Demande de redirection des archives"
+        Width="540"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SurfaceBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+
+  <StackPanel>
+    <!-- En-tête de la modale -->
+    <Border Padding="22,16" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+      <TextBlock Text="Demande de redirection des archives" Style="{StaticResource SectionTitleStyle}" FontSize="16" />
+    </Border>
+
+    <!-- Corps de la modale -->
+    <StackPanel Margin="22,18">
+      <TextBlock Text="{Binding PromptHeadline}" TextWrapping="Wrap" FontSize="13.5" Margin="0,0,0,14" />
+
+      <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,1" Padding="0,12" Margin="0,0,0,14">
+        <StackPanel>
+          <TextBlock Text="{Binding RecipientsHeader}" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,4" />
+          <TextBlock Text="{Binding RecipientsListText}"
+                     Visibility="{Binding HasNoActiveRecipients, Converter={StaticResource InvBoolToVis}}"
+                     FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10" />
+          <TextBlock Text="Aucune adresse active. Configurez au moins un destinataire dans l'onglet Redirections."
+                     Visibility="{Binding HasNoActiveRecipients, Converter={StaticResource BoolToVis}}"
+                     Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+          <TextBlock Text="{Binding FoldersHeader}" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,4" />
+          <ListBox ItemsSource="{Binding DistinctFolders}"
+                   MaxHeight="100"
+                   Background="Transparent"
+                   BorderThickness="0"
+                   FontFamily="Consolas"
+                   FontSize="11.5"
+                   Foreground="{DynamicResource TextSecondaryBrush}" />
+        </StackPanel>
+      </Border>
+
+      <CheckBox Content="Ignorer les emails d'archives déjà transférés précédemment"
+                IsChecked="{Binding SkipAlreadyForwarded}"
+                Margin="0,0,0,8" />
+      <CheckBox Content="Marquer les messages d'origine comme lus après transfert"
+                IsChecked="{Binding MarkAsRead}" />
+    </StackPanel>
+
+    <!-- Pied de modale avec boutons Plus tard / Rediriger -->
+    <Border Padding="22,14"
+            Background="{DynamicResource SurfaceSubtleBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="0,1,0,0">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Content="Plus tard"
+                Click="OnCancelClick"
+                Style="{StaticResource SecondaryButtonStyle}"
+                Margin="0,0,10,0" />
+        <Button Content="{Binding ConfirmButtonLabel}"
+                Click="OnConfirmClick"
+                IsEnabled="{Binding CanConfirm}"
+                Style="{StaticResource PrimaryButtonStyle}" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</Window>

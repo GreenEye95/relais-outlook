@@ -1,0 +1,17 @@
+<!-- Couche Application : cas d'usage et abstractions métier, 100 % .NET cross-platform, zéro NuGet -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Propriétés de compilation cross-platform -->
+  <PropertyGroup>
+    <!-- Cible pure cross-platform .NET 9 -->
+    <TargetFramework>net9.0</TargetFramework>
+    <!-- Espace de noms racine -->
+    <RootNamespace>RelaisOutlook.Application</RootNamespace>
+    <!-- Nom de l'assembly généré -->
+    <AssemblyName>RelaisOutlook.Application</AssemblyName>
+  </PropertyGroup>
+
+  <!-- Référence unique vers la couche Domaine (règle de dépendance Clean Architecture) -->
+  <ItemGroup>
+    <ProjectReference Include="..\RelaisOutlook.Domain\RelaisOutlook.Domain.csproj" />
+  </ItemGroup>
+</Project>

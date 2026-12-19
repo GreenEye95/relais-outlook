@@ -1,0 +1,14 @@
+# Fichiers générés par la compilation .NET
+bin/
+obj/
+publish/
+release/
+*.user
+*.suo
+*.cache
+.vs/
+.vscode/
+*.log
+*.tmp
+config.json
+*.pst

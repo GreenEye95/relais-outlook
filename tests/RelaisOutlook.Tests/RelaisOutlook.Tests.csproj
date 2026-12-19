@@ -1,0 +1,21 @@
+<!-- Suite de tests unitaires autonome : zéro framework externe (0 NuGet), exécutable hors-ligne par dotnet run -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Propriétés de l'exécutable de test console cross-platform -->
+  <PropertyGroup>
+    <!-- Application console retournant 0 si tous les tests réussissent et 1 en cas d'échec -->
+    <OutputType>Exe</OutputType>
+    <!-- Cible cross-platform .NET 9 -->
+    <TargetFramework>net9.0</TargetFramework>
+    <!-- Espace de noms racine -->
+    <RootNamespace>RelaisOutlook.Tests</RootNamespace>
+    <!-- Nom de l'assembly de test -->
+    <AssemblyName>RelaisOutlook.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <!-- Références vers toutes les couches cross-platform testées -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RelaisOutlook.Domain\RelaisOutlook.Domain.csproj" />
+    <ProjectReference Include="..\..\src\RelaisOutlook.Application\RelaisOutlook.Application.csproj" />
+    <ProjectReference Include="..\..\src\RelaisOutlook.Infrastructure\RelaisOutlook.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
