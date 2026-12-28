@@ -518,7 +518,7 @@ public sealed class DocumentationViewModel : ObservableObject
                 {
                     Number = 4,
                     Title = "Historique du mode Exchange mis en cache (.ost) & Windows sans admin",
-                    Description = "• Dans Outlook Classic connecté à Exchange, si le curseur de cache est réglé sur « 1 an », seuls les emails de la dernière année sont synchronisés dans la boîte principale (réglez-le sur « Tous » dans Fichier → Paramètres du compte → Modifier pour scanner plus loin, ou utilisez l'Archive en ligne / vos .pst).\n• Aucun compte administrateur ni élévation UAC n'est nécessaire sur Windows 10 et Windows 11. Avec le build autonome (Self-Contained), même le Runtime .NET n'est pas requis."
+                    Description = "• Dans Outlook Classic connecté à Exchange, si le curseur de cache est réglé sur « 1 an », seuls les emails de la dernière année sont synchronisés dans la boîte principale (réglez-le sur « Tous » dans Fichier → Paramètres du compte → Modifier pour scanner plus loin, ou utilisez l'Archive en ligne / vos .pst).\n• Aucun compte administrateur ni élévation UAC n'est nécessaire sur Windows 10 et Windows 11, et aucun Runtime .NET n'est à installer : la version distribuée est autonome (le runtime .NET 9 est embarqué dans RelaisOutlook.exe)."
                 }
             },
             Callouts = new[]
@@ -555,8 +555,8 @@ public sealed class DocumentationViewModel : ObservableObject
                 new DocumentationStep
                 {
                     Number = 1,
-                    Title = "Récupérer le dossier compilé",
-                    Description = "Copiez le dossier publish\\win-x64-portable (ou publish\\win-x64-self-contained) sur le poste cible Windows 10/11."
+                    Title = "Récupérer le package autonome",
+                    Description = "Téléchargez RelaisOutlook-win-x64-autonome.zip (page Releases GitHub) et extrayez-le, ou copiez le dossier publish\\win-x64-self-contained sur le poste cible Windows 10/11. Rien d'autre n'est à installer : le runtime .NET 9 est déjà inclus."
                 },
                 new DocumentationStep
                 {
@@ -586,6 +586,12 @@ public sealed class DocumentationViewModel : ObservableObject
                     Kind = "Info",
                     Title = "Mises à jour sans perte de configuration",
                     Body = "Relancer Installer-Sans-Admin.bat avec une version plus récente met à jour les binaires dans %LOCALAPPDATA%\\RelaisOutlook sans effacer vos destinataires, règles ni historique (config.json)."
+                },
+                new DocumentationCallout
+                {
+                    Kind = "Tip",
+                    Title = "Message bleu « Windows a protégé votre ordinateur » (SmartScreen)",
+                    Body = "Au premier lancement d'une application téléchargée non signée, Windows peut afficher cet avertissement. Cliquez sur « Informations complémentaires » puis « Exécuter quand même ». Aucun droit administrateur n'est demandé."
                 }
             }
         });
@@ -602,8 +608,8 @@ public sealed class DocumentationViewModel : ObservableObject
                 new DocumentationStep
                 {
                     Number = 1,
-                    Title = "Copier le dossier portable",
-                    Description = "Placez le contenu de publish\\win-x64-portable\\ dans n'importe quel répertoire accessible en lecture/exécution par votre utilisateur."
+                    Title = "Copier le dossier autonome",
+                    Description = "Placez le contenu du package autonome (RelaisOutlook.exe et ses 5 DLL natives WPF) dans n'importe quel répertoire accessible par votre utilisateur (Documents, Bureau, clé USB). Gardez bien tous les fichiers ensemble dans le même dossier."
                 },
                 new DocumentationStep
                 {
@@ -635,30 +641,39 @@ public sealed class DocumentationViewModel : ObservableObject
         {
             Id = "install-self-contained",
             CategoryTitle = install.Title,
-            Title = "Scénario 3 : Poste cible sans Runtime .NET (Self-Contained)",
+            Title = "Scénario 3 : Produire le package autonome (rien à installer chez l'utilisateur)",
             Badge = "Autonome",
-            Summary = "Générez un exécutable mono-fichier autonome embarquant le Runtime .NET 9 pour les postes Windows où rien ne peut être installé.",
+            Summary = "Comment est fabriquée la version autonome qui embarque le runtime .NET 9 Desktop, pour que l'utilisateur final n'installe strictement rien.",
             Steps = new[]
             {
                 new DocumentationStep
                 {
                     Number = 1,
-                    Title = "Publier en mono-fichier autonome (Windows 64 bits)",
-                    Description = "Sur un poste de build disposant du SDK .NET 9, exécutez la commande suivante pour générer un binaire totalement autonome dans publish\\win-x64-self-contained :",
-                    CodeSnippet = "dotnet publish src/RelaisOutlook.Desktop/RelaisOutlook.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:TargetPlatformDisplayName=\"Windows 10.0\" -o publish/win-x64-self-contained"
+                    Title = "Méthode en un clic sur le poste de build",
+                    Description = "Lancez scripts\\Build-Portable.bat. Il compile, teste, récupère une seule fois les runtime packs officiels Microsoft (Internet requis uniquement sur ce poste de build) et produit publish\\win-x64-self-contained (≈ 70 Mo). Depuis Visual Studio : clic droit sur RelaisOutlook.Desktop → Publier → profil « Autonome-win-x64 ».",
+                    CodeSnippet = "scripts\\Build-Portable.bat"
                 },
                 new DocumentationStep
                 {
                     Number = 2,
-                    Title = "Variante 32 bits (si Windows ou Outlook est en 32 bits)",
-                    Description = "Si votre poste cible nécessite une exécution 32 bits pour la compatibilité COM, remplacez simplement win-x64 par win-x86 :",
-                    CodeSnippet = "dotnet publish src/RelaisOutlook.Desktop/RelaisOutlook.Desktop.csproj -c Release -r win-x86 --self-contained true -p:PublishSingleFile=true -p:TargetPlatformDisplayName=\"Windows 10.0\" -o publish/win-x86-self-contained"
+                    Title = "Commande équivalente",
+                    Description = "Le profil de publication correspond à la commande suivante (mono-fichier compressé, DLL natives WPF conservées à côté de l'exécutable pour ne rien extraire dans %TEMP%) :",
+                    CodeSnippet = "dotnet publish src/RelaisOutlook.Desktop/RelaisOutlook.Desktop.csproj -p:PublishProfile=Autonome-win-x64 -p:TargetPlatformDisplayName=\"Windows 10.0\""
                 },
                 new DocumentationStep
                 {
                     Number = 3,
-                    Title = "Déployer sur le poste verrouillé",
-                    Description = "Copiez le dossier généré avec scripts\\Installer-Sans-Admin.bat et scripts\\Desinstaller-Sans-Admin.bat sur la machine cible, puis lancez Installer-Sans-Admin.bat ou directement RelaisOutlook.exe."
+                    Title = "Outlook 32 bits : rien de spécial à faire",
+                    Description = "Outlook est un serveur COM hors processus : l'exécutable 64 bits dialogue normalement avec un Outlook Classic 32 bits. Une variante win-x86 n'est utile que pour une édition 32 bits de Windows 10."
+                }
+            },
+            Callouts = new[]
+            {
+                new DocumentationCallout
+                {
+                    Kind = "Info",
+                    Title = "Toujours zéro bibliothèque tierce",
+                    Body = "Les runtime packs téléchargés sur le poste de build sont le runtime .NET officiel de Microsoft, simplement copié dans le package. Le code source ne contient toujours aucune référence NuGet (0 <PackageReference>)."
                 }
             }
         });
@@ -667,16 +682,16 @@ public sealed class DocumentationViewModel : ObservableObject
         {
             Id = "install-offline-build",
             CategoryTitle = install.Title,
-            Title = "Scénario 4 : Compilation hors-ligne depuis les sources (0 NuGet)",
-            Badge = "Hors-ligne",
-            Summary = "Compilez, testez et publiez l'application directement sur un poste d'entreprise coupé d'Internet sans aucun téléchargement NuGet.",
+            Title = "Scénario 4 : Compiler depuis les sources (développeurs)",
+            Badge = "Sources",
+            Summary = "Compilez, testez et lancez l'application depuis le code source avec le SDK .NET 9 (aucune bibliothèque tierce à télécharger).",
             Steps = new[]
             {
                 new DocumentationStep
                 {
                     Number = 1,
                     Title = "Méthode en un clic : Build-Portable.bat",
-                    Description = "Double-cliquez sur scripts\\Build-Portable.bat. Il compile la solution en Release, exécute tous les tests unitaires et publie le package portable dans publish\\.",
+                    Description = "Double-cliquez sur scripts\\Build-Portable.bat. Il compile la solution en Release, exécute tous les tests unitaires et publie le package autonome dans publish\\win-x64-self-contained.",
                     CodeSnippet = "scripts\\Build-Portable.bat"
                 },
                 new DocumentationStep

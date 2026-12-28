@@ -6,15 +6,16 @@ Ce guide permet à tout développeur de maintenir, étendre et déboguer **Relai
 
 ## 1. Règles d'or à respecter lors de toute évolution
 
-1. **Ne jamais ajouter de `<PackageReference>`** dans aucun `.csproj` et ne jamais modifier `nuget.config` pour ajouter une source distante.
-2. **Ne jamais modifier `app.manifest`** vers `requireAdministrator` : `asInvoker` est obligatoire.
-3. **Respecter le sens des dépendances** :
+1. **Ne jamais ajouter de `<PackageReference>`** dans aucun `.csproj` et ne jamais modifier `nuget.config` pour ajouter une source distante. *(Seule exception, ponctuelle et hors code : `scripts\Build-Portable.bat` passe `--source nuget.org` à la restauration des **runtime packs officiels .NET 9** nécessaires à la publication autonome.)*
+2. **Toujours distribuer la version autonome** (`publish\win-x64-self-contained`, profil `Autonome-win-x64`) afin que l'utilisateur final n'ait aucun runtime .NET à installer.
+3. **Ne jamais modifier `app.manifest`** vers `requireAdministrator` : `asInvoker` est obligatoire.
+4. **Respecter le sens des dépendances** :
    - `Domain` ne référence aucun autre projet.
    - `Application` référence uniquement `Domain`.
    - `Infrastructure` référence `Domain` et `Application` (cible pure `net9.0` avec gardes `OperatingSystem.IsWindows()`).
    - `Desktop` référence `Domain`, `Application` et `Infrastructure`.
-4. **Commenter chaque ligne ajoutée** en français clair et conserver des méthodes courtes à responsabilité unique.
-5. **Toujours exécuter la suite de tests** après chaque modification :
+5. **Commenter chaque ligne ajoutée** en français clair et conserver des méthodes courtes à responsabilité unique.
+6. **Toujours exécuter la suite de tests** après chaque modification :
    ```powershell
    dotnet build RelaisOutlook.sln -c Release -p:TargetPlatformDisplayName="Windows 10.0"
    dotnet run --project tests/RelaisOutlook.Tests/RelaisOutlook.Tests.csproj -c Release --no-build

@@ -19,8 +19,11 @@
     <AssemblyName>RelaisOutlook</AssemblyName>
     <!-- Manifeste explicite asInvoker garantissant qu'aucune élévation UAC admin n'est demandée -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- Active l'inclusion des bibliothèques natives lors d'une publication mono-fichier autonome -->
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Publication autonome : les DLL natives WPF restent à côté de l'exécutable au lieu d'être extraites dans %TEMP%
+         (évite les blocages AppLocker / antivirus fréquents sur les postes d'entreprise verrouillés) -->
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <!-- N'embarque que les ressources localisées françaises et anglaises du framework (réduit la taille du package autonome) -->
+    <SatelliteResourceLanguages>fr;en</SatelliteResourceLanguages>
     <!-- Active l'accès complet aux contrôles haute résolution sur Windows 10/11 -->
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
