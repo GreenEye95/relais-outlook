@@ -17,4 +17,7 @@ public sealed class ScanResult
 
     // Liste des emails extraits (jusqu'à la limite configurée par dossier).
     public List<OutlookEmail> Emails { get; init; } = new();
+
+    // Liste des comptes d'envoi configurés dans le profil Outlook courant (Session.Accounts).
+    public List<OutlookAccount> Accounts { get; init; } = new();
 }

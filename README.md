@@ -40,7 +40,10 @@ C'est tout : vos nouveaux emails sont désormais transférés automatiquement ! 
 ## Points forts
 
 - **Fonctionne même quand Outlook est fermé** : tant que le PC est allumé et connecté à Internet (même écran verrouillé `Win + L`), Relais Outlook maintient une session MAPI silencieuse en arrière-plan, synchronise Exchange (`SendAndReceive`) et expédie immédiatement les transferts.
-- **100 % Multi-boîtes & Exchange** : surveille automatiquement la boîte de réception de **toutes vos boîtes actives** configurées dans Outlook (compte principal Exchange/Microsoft 365, comptes secondaires et boîtes partagées) avec résolution des adresses SMTP Exchange.
+- **100 % Multi-boîtes avec sélection fine** : détecte toutes vos boîtes actives (compte principal Exchange/Microsoft 365, comptes secondaires et boîtes partagées) et vous laisse **choisir précisément sur lesquelles activer le transfert automatique**.
+- **Compte expéditeur au choix (compatible 2FA/MFA, permanent et zéro SMTP manuel)** : transférez depuis la boîte d'origine, depuis **un compte connecté dans Outlook Classic** (*recommandé pour Gmail / Hotmail / Outlook / Yahoo avec 2FA — zéro code, ne se déconnecte jamais*), via **connexion directe auto-configurée** (*Gmail, Yahoo, iCloud, OVH, Orange, Free, SFR, La Poste, GMX, Zoho, Fastmail* — serveur/port/TLS auto-détectés + bouton 1-clic vers le code d'accès permanent 16 lettres), ou via **OAuth 2.0 navigateur** pour les déploiements entreprise Microsoft Entra ID (`oauth-defaults.json`). Tous les secrets et jetons sont chiffrés localement via Windows DPAPI.
+- **Gestion intelligente des pièces jointes volumineuses & mise en forme HTML 100 % préservée** : conserve couleurs, gras, italique, tableaux, styles CSS et images intégrées (`cid:`). Si une pièce jointe dépasse seule la limite du serveur (ex. 100 Mo sur Gmail 25 Mo), l'email complet est quand même transféré avec une note précisant son **nom**, son **type** (*PDF, Word, PowerPoint, Excel…*) et sa **taille**. Si plusieurs pièces jointes livrables dépassent la limite cumulée, l'outil les regroupe de façon optimale (*Best-Fit Decreasing*) sur plusieurs envois numérotés **`[1/N]`, `[2/N]`…**
+- **Diagnostic visuel des erreurs au survol** : chaque échec de transfert est conservé dans l'historique avec un onglet **Erreurs**, un badge rouge et une **infobulle au survol de la souris** expliquant la cause exacte.
 - **100 % autonome & zéro droit administrateur** : runtime .NET 9 Desktop embarqué (aucun composant à installer sur le poste utilisateur), manifeste `asInvoker`, installation dans `%LOCALAPPDATA%\RelaisOutlook`, démarrage automatique via le dossier Démarrage utilisateur (`%APPDATA%\...\Startup`) avec option `HKCU\Run`.
 - **Zéro bibliothèque tierce** : aucune dépendance NuGet dans le code source (`0 <PackageReference>`).
 - **Archives en ligne & anciens fichiers `.pst`** : montage MAPI (`AddStore`), scan récursif, sélection multiple, transfert par lot avec **Pause / Reprise / Annuler** et démontage automatique (`RemoveStore`).
@@ -61,8 +64,8 @@ C'est tout : vos nouveaux emails sont désormais transférés automatiquement ! 
 
 ## Les 6 modules de l'application
 
-1. **Transferts récents** — Historique persistant (250 derniers transferts), recherche, filtres par origine (*Réceptions auto*, *Archives*, *Fichiers `.pst`*), détails dépliables et renvoi manuel (`↻ Renvoyer`).
-2. **Redirections & Règles** — Ajout simple ou groupé de destinataires, activation individuelle, démarrage Windows sans admin (3 stratégies compatibles GPO), règles MAPI (*Marquer comme lu*, *Classe 43 / IPM.Note*, anti-doublon par catégorie `RelaisOutlookTransfere`, intervalle de veille 5–600 s, domaines expéditeurs exclus).
+1. **Transferts récents** — Historique persistant (250 derniers transferts), recherche, filtres par origine (*Réceptions auto*, *Archives*, *Fichiers `.pst`*, *Erreurs*), diagnostic au survol de la souris sur les échecs, détails dépliables et renvoi manuel (`↻ Renvoyer`).
+2. **Redirections & Règles** — Sélection des boîtes mail sources à surveiller, choix du compte expéditeur responsable des envois (auto, **compte connecté dans Outlook**, **connexion directe auto-configurée** avec assistant code d'accès permanent 30 s pour Gmail/Yahoo/iCloud, ou **OAuth 2.0 navigateur entreprise** — chiffrement DPAPI et test d'envoi), ajout simple ou groupé de destinataires, démarrage Windows sans admin (3 stratégies compatibles GPO) et règles MAPI (*Marquer comme lu*, *Classe 43 / IPM.Note*, anti-doublon `RelaisOutlookTransfere`, veille 5–600 s, domaines exclus).
 3. **Boîtes Outlook** — Explorateur maître-détail de vos magasins et dossiers de messagerie (les dossiers techniques/non-mail sont filtrés automatiquement) avec transfert unitaire.
 4. **Archives & PST** — Gestionnaire de fichiers `.pst` (`Parcourir`, `AddStore`, `RemoveStore`), filtres multi-critères, fenêtre de confirmation et barre de progression en direct (*Pause / Reprendre / Annuler*).
 5. **Déploiement Bureau** — Diagnostic Outlook COM/MAPI, reconnexion rapide, export de scripts PowerShell autonomes (`.ps1`) et packs `.zip` natifs, inspecteur de code en direct.
@@ -115,7 +118,7 @@ RelaisOutlook.sln
 # 1. Compiler toute la solution hors-ligne (0 bibliothèque tierce)
 dotnet build RelaisOutlook.sln -c Release -p:TargetPlatformDisplayName="Windows 10.0"
 
-# 2. Exécuter la suite autonome de tests unitaires (9/9)
+# 2. Exécuter la suite autonome de tests unitaires (20/20)
 dotnet run --project tests/RelaisOutlook.Tests/RelaisOutlook.Tests.csproj -c Release --no-build
 
 # 3. Produire le package autonome complet dans publish\win-x64-self-contained\

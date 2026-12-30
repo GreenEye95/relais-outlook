@@ -31,6 +31,11 @@ public interface IOutlookGateway : IDisposable
     Task<SystemEnvironmentInfo> DetectEnvironmentAsync(string? agentUrl = null, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Liste l'ensemble des comptes d'envoi configurés dans le profil Outlook local (Session.Accounts).
+    /// </summary>
+    Task<IReadOnlyList<OutlookAccount>> GetAccountsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Scanne l'ensemble des magasins, dossiers et emails disponibles dans le profil MAPI actif.
     /// </summary>
     /// <param name="cancellationToken">Jeton d'annulation asynchrone.</param>
@@ -70,6 +75,7 @@ public interface IOutlookGateway : IDisposable
     Task<OperationResult> StartListenerAsync(
         IReadOnlyList<string> recipients,
         ForwardingRules rules,
+        SenderRelayConfig? senderRelay = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -93,5 +99,6 @@ public interface IOutlookGateway : IDisposable
         IReadOnlyList<string> recipients,
         bool markAsRead,
         bool tagForwardedCategory = true,
+        SenderRelayConfig? senderRelay = null,
         CancellationToken cancellationToken = default);
 }

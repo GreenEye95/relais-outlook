@@ -13,36 +13,62 @@ using RelaisOutlook.Domain.Enums;
 namespace RelaisOutlook.Desktop.Presentation.ViewModels;
 
 /// <summary>
-/// Représente un magasin Outlook regroupant ses dossiers enfants dans l'explorateur de gauche.
+/// Représente un magasin Outlook regroupant ses dossiers enfants dans l'explorateur de gauche,
+/// avec contrôle direct d'activation du transfert automatique pour les boîtes mail actives.
 /// </summary>
-public sealed class StoreTreeItemViewModel
+public sealed class StoreTreeItemViewModel : ObservableObject
 {
+    private readonly Action<string, bool> _onMonitoringChanged;
+    private bool _isMonitored;
+
     // Modèle métier du magasin.
     public OutlookStore Store { get; }
 
     // Dossiers enfants appartenant à ce magasin.
     public List<OutlookFolder> Folders { get; }
 
+    // Seules les boîtes mail actives (hors archives et .pst) peuvent activer le transfert automatique temps réel.
+    public bool CanToggleMonitoring => Store.StoreKind == StoreKind.Primary;
+
+    // Indique si le transfert automatique temps réel est activé sur cette boîte mail.
+    public bool IsMonitored
+    {
+        get => _isMonitored;
+        set
+        {
+            if (SetProperty(ref _isMonitored, value))
+            {
+                _onMonitoringChanged(Store.Id, value);
+            }
+        }
+    }
+
     // Libellé lisible du type de magasin.
     public string KindLabel => Store.StoreKind switch
     {
-        StoreKind.Primary => "Boîte principale",
+        StoreKind.Primary => Store.IsDefault ? "Boîte principale" : "Boîte secondaire / partagée",
         StoreKind.Pst => "Archive locale .pst",
         _ => "Archive en ligne"
     };
 
     // Résumé compact affiché sous le nom du magasin.
     public string MetaSummary => Store.SizeMB > 0
-        ? $"{KindLabel}  ·  {Store.TotalItems} éléments  ·  {Store.SizeMB / 1024d:0.1} Go"
+        ? $"{KindLabel}  ·  {Store.TotalItems} éléments  ·  {Store.SizeMB / 1024d:0.0} Go"
         : $"{KindLabel}  ·  {Store.TotalItems} éléments";
 
     /// <summary>
     /// Initialise le groupe magasin + dossiers.
     /// </summary>
-    public StoreTreeItemViewModel(OutlookStore store, List<OutlookFolder> folders)
+    public StoreTreeItemViewModel(
+        OutlookStore store,
+        List<OutlookFolder> folders,
+        bool isMonitored,
+        Action<string, bool> onMonitoringChanged)
     {
         Store = store;
         Folders = folders;
+        _isMonitored = isMonitored;
+        _onMonitoringChanged = onMonitoringChanged ?? throw new ArgumentNullException(nameof(onMonitoringChanged));
     }
 }
 
@@ -208,7 +234,13 @@ public sealed class MailboxesViewModel : ObservableObject
             List<OutlookFolder> childFolders = _coordinator.Folders
                 .Where(f => string.Equals(f.StoreId, store.Id, StringComparison.Ordinal))
                 .ToList();
-            StoreGroups.Add(new StoreTreeItemViewModel(store, childFolders));
+            bool isMonitored = store.StoreKind == StoreKind.Primary
+                && _coordinator.Configuration.Rules.IsStoreMonitored(store.Id);
+            StoreGroups.Add(new StoreTreeItemViewModel(
+                store,
+                childFolders,
+                isMonitored,
+                (storeId, enabled) => _ = _coordinator.SetSourceMailboxMonitoredAsync(storeId, enabled)));
         }
 
         // Met à jour la liste filtrée des emails.

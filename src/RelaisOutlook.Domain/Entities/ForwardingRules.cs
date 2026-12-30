@@ -44,6 +44,30 @@ public sealed class ForwardingRules
     // Stratégie d'enregistrement du démarrage Windows sans droits administrateur (Dossier Startup ou HKCU\Run).
     public StartupRegistrationStrategy StartupStrategy { get; set; } = StartupRegistrationStrategy.StartupFolderWithRegistryFallback;
 
+    // Active la sélection fine des boîtes mail sources à surveiller (false = toutes les boîtes actives détectées).
+    public bool FilterSourceMailboxes { get; set; } = false;
+
+    // Identifiants MAPI (StoreID) des boîtes mail sources sur lesquelles le transfert automatique est activé.
+    public List<string> SelectedSourceStoreIds { get; set; } = new();
+
+    /// <summary>
+    /// Indique si le transfert automatique est autorisé pour un magasin MAPI donné selon la sélection utilisateur.
+    /// </summary>
+    public bool IsStoreMonitored(string? storeId)
+    {
+        if (!FilterSourceMailboxes)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(storeId))
+        {
+            return false;
+        }
+
+        return SelectedSourceStoreIds.Any(id => string.Equals(id, storeId, StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// Borne l'intervalle de veille dans l'intervalle légal défini par les constantes du domaine.
     /// </summary>
@@ -99,7 +123,11 @@ public sealed class ForwardingRules
             // Copie l'option de démarrage automatique de l'écoute.
             AutoStartListenerOnLaunch = AutoStartListenerOnLaunch,
             // Copie la stratégie d'enregistrement sans admin.
-            StartupStrategy = StartupStrategy
+            StartupStrategy = StartupStrategy,
+            // Copie le filtre de sélection des boîtes sources.
+            FilterSourceMailboxes = FilterSourceMailboxes,
+            // Copie la liste des StoreID surveillés dans une nouvelle collection.
+            SelectedSourceStoreIds = new List<string>(SelectedSourceStoreIds)
         };
     }
 }

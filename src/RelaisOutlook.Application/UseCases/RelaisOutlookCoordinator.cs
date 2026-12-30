@@ -29,6 +29,15 @@ public sealed class RelaisOutlookCoordinator : IDisposable
     // Service dédié à la gestion des destinataires, règles et démarrage Windows.
     private readonly RecipientManagementService _recipientService;
 
+    // Service optionnel d'envoi SMTP externe (utilisé pour tester et relayer via un compte externe saisi manuellement).
+    private readonly ISmtpRelayService? _smtpRelayService;
+
+    // Service optionnel OAuth 2.0 navigateur (connexion 2FA Microsoft / Google + envoi Graph/Gmail API).
+    private readonly IOAuthBrowserRelayService? _oauthRelayService;
+
+    // Protecteur local des secrets (DPAPI Windows) pour chiffrer les mots de passe SMTP et jetons OAuth.
+    private readonly ISecretProtector? _secretProtector;
+
     // Contrôleur Pause / Reprise / Annulation pour les transferts par lots d'archives.
     private readonly BatchExecutionController _batchController = new();
 
@@ -38,7 +47,7 @@ public sealed class RelaisOutlookCoordinator : IDisposable
     // Indique si l'objet a déjà été libéré.
     private bool _disposed;
 
-    // Configuration utilisateur active (destinataires, règles, fichiers .pst, thème, historique).
+    // Configuration utilisateur active (destinataires, règles, expéditeur, fichiers .pst, thème, historique).
     public AppConfiguration Configuration { get; private set; } = AppConfiguration.CreateDefault();
 
     // Informations techniques sur l'environnement détecté.
@@ -46,6 +55,9 @@ public sealed class RelaisOutlookCoordinator : IDisposable
 
     // Liste des magasins Outlook découverts.
     public List<OutlookStore> Stores { get; private set; } = new();
+
+    // Liste des comptes d'envoi configurés dans le profil Outlook courant (Session.Accounts).
+    public List<OutlookAccount> Accounts { get; private set; } = new();
 
     // Liste des dossiers Outlook découverts.
     public List<OutlookFolder> Folders { get; private set; } = new();
@@ -91,7 +103,10 @@ public sealed class RelaisOutlookCoordinator : IDisposable
     public RelaisOutlookCoordinator(
         IOutlookGateway outlookGateway,
         IConfigurationStore configurationStore,
-        RecipientManagementService recipientService)
+        RecipientManagementService recipientService,
+        ISmtpRelayService? smtpRelayService = null,
+        ISecretProtector? secretProtector = null,
+        IOAuthBrowserRelayService? oauthRelayService = null)
     {
         // Valide la dépendance passerelle Outlook.
         _outlookGateway = outlookGateway ?? throw new ArgumentNullException(nameof(outlookGateway));
@@ -99,9 +114,419 @@ public sealed class RelaisOutlookCoordinator : IDisposable
         _configurationStore = configurationStore ?? throw new ArgumentNullException(nameof(configurationStore));
         // Valide la dépendance de gestion des destinataires.
         _recipientService = recipientService ?? throw new ArgumentNullException(nameof(recipientService));
+        // Conserve les dépendances optionnelles pour le relais SMTP externe, le relais OAuth et le chiffrement DPAPI.
+        _smtpRelayService = smtpRelayService;
+        _secretProtector = secretProtector;
+        _oauthRelayService = oauthRelayService;
 
         // S'abonne aux réceptions d'emails temps réel remontées par la passerelle Outlook.
         _outlookGateway.IncomingMailDetected += OnGatewayIncomingMailDetected;
+
+        // Persiste automatiquement tout jeton OAuth renouvelé silencieusement lors d'un envoi.
+        if (_oauthRelayService is not null)
+        {
+            _oauthRelayService.TokensRefreshed += OnOAuthTokensRefreshed;
+        }
+    }
+
+    /// <summary>
+    /// Retourne la liste des boîtes mail actives détectées dans Outlook (hors archives en ligne et .pst).
+    /// </summary>
+    public IReadOnlyList<OutlookStore> GetActiveSourceMailboxes()
+    {
+        lock (_stateLock)
+        {
+            return Stores.Where(static s => s.StoreKind == StoreKind.Primary).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Active ou désactive le transfert automatique pour une boîte mail source détectée, persiste et recharge l'écoute si active.
+    /// </summary>
+    public async Task<OperationResult> SetSourceMailboxMonitoredAsync(
+        string storeId,
+        bool isMonitored,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(storeId))
+        {
+            return OperationResult.Failure("Identifiant de boîte mail source invalide.");
+        }
+
+        int monitoredCount;
+        lock (_stateLock)
+        {
+            List<string> allPrimaryIds = Stores
+                .Where(static s => s.StoreKind == StoreKind.Primary)
+                .Select(static s => s.Id)
+                .ToList();
+
+            // Passe en mode sélection explicite en initialisant d'abord avec toutes les boîtes actives détectées.
+            if (!Configuration.Rules.FilterSourceMailboxes)
+            {
+                Configuration.Rules.FilterSourceMailboxes = true;
+                Configuration.Rules.SelectedSourceStoreIds = new List<string>(allPrimaryIds);
+            }
+
+            if (isMonitored)
+            {
+                if (!Configuration.Rules.SelectedSourceStoreIds.Any(id => string.Equals(id, storeId, StringComparison.Ordinal)))
+                {
+                    Configuration.Rules.SelectedSourceStoreIds.Add(storeId);
+                }
+            }
+            else
+            {
+                Configuration.Rules.SelectedSourceStoreIds.RemoveAll(id => string.Equals(id, storeId, StringComparison.Ordinal));
+            }
+
+            monitoredCount = allPrimaryIds.Count(id => Configuration.Rules.IsStoreMonitored(id));
+        }
+
+        await _configurationStore.SaveAsync(Configuration, cancellationToken).ConfigureAwait(false);
+        RaiseStateChanged();
+
+        if (IsListening)
+        {
+            if (monitoredCount == 0)
+            {
+                await StopListenerAsync(cancellationToken).ConfigureAwait(false);
+                RaiseNotice("Écoute arrêtée : aucune boîte mail source n'est sélectionnée.");
+            }
+            else
+            {
+                await StartListenerAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return OperationResult.Success($"Sélection des boîtes sources mise à jour ({monitoredCount} boîte(s) active(s)).");
+    }
+
+    /// <summary>
+    /// Réactive le transfert automatique sur toutes les boîtes mail actives détectées.
+    /// </summary>
+    public async Task<OperationResult> MonitorAllSourceMailboxesAsync(CancellationToken cancellationToken = default)
+    {
+        lock (_stateLock)
+        {
+            Configuration.Rules.FilterSourceMailboxes = false;
+            Configuration.Rules.SelectedSourceStoreIds.Clear();
+        }
+
+        await _configurationStore.SaveAsync(Configuration, cancellationToken).ConfigureAwait(false);
+        RaiseStateChanged();
+
+        if (IsListening)
+        {
+            await StartListenerAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        string msg = "Transfert automatique activé sur toutes les boîtes mail détectées.";
+        RaiseNotice(msg);
+        return OperationResult.Success(msg);
+    }
+
+    /// <summary>
+    /// Valide, chiffre le mot de passe SMTP éventuel via DPAPI, sauvegarde le compte expéditeur choisi et recharge l'écoute si active.
+    /// </summary>
+    public async Task<OperationResult> SaveSenderRelayConfigAsync(
+        SenderRelayConfig updatedConfig,
+        string? newPlainTextSmtpPassword = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(updatedConfig);
+
+        SenderRelayConfig candidate = updatedConfig.Clone();
+        if (!string.IsNullOrEmpty(newPlainTextSmtpPassword))
+        {
+            candidate.SmtpPasswordProtected = _secretProtector is not null
+                ? _secretProtector.Protect(newPlainTextSmtpPassword)
+                : newPlainTextSmtpPassword;
+        }
+        else if (string.IsNullOrEmpty(candidate.SmtpPasswordProtected))
+        {
+            // Préserve le mot de passe déjà chiffré si l'utilisateur modifie uniquement hôte, port ou adresse.
+            candidate.SmtpPasswordProtected = Configuration.SenderRelay.SmtpPasswordProtected;
+        }
+
+        // Préserve les jetons OAuth déjà connectés si l'utilisateur bascule entre modes sans se déconnecter.
+        if (string.IsNullOrEmpty(candidate.OAuthAccessTokenProtected))
+        {
+            candidate.OAuthAccessTokenProtected = Configuration.SenderRelay.OAuthAccessTokenProtected;
+        }
+        if (string.IsNullOrEmpty(candidate.OAuthRefreshTokenProtected))
+        {
+            candidate.OAuthRefreshTokenProtected = Configuration.SenderRelay.OAuthRefreshTokenProtected;
+        }
+        if (string.IsNullOrEmpty(candidate.OAuthClientSecretProtected))
+        {
+            candidate.OAuthClientSecretProtected = Configuration.SenderRelay.OAuthClientSecretProtected;
+        }
+        if (string.IsNullOrWhiteSpace(candidate.OAuthConnectedEmail))
+        {
+            candidate.OAuthConnectedEmail = Configuration.SenderRelay.OAuthConnectedEmail;
+            candidate.OAuthConnectedName = Configuration.SenderRelay.OAuthConnectedName;
+            candidate.OAuthTokenExpiresAt = Configuration.SenderRelay.OAuthTokenExpiresAt;
+        }
+
+        if (!candidate.IsValidForSending(out string? validationError))
+        {
+            OperationResult invalid = OperationResult.Failure(validationError ?? "Configuration du compte expéditeur invalide.");
+            RaiseNotice(invalid.Message);
+            return invalid;
+        }
+
+        lock (_stateLock)
+        {
+            Configuration.SenderRelay = candidate;
+        }
+
+        await _configurationStore.SaveAsync(Configuration, cancellationToken).ConfigureAwait(false);
+        RaiseStateChanged();
+
+        if (IsListening)
+        {
+            await StartListenerAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        string summary = candidate.Mode switch
+        {
+            SenderRelayMode.SpecificOutlookAccount => $"Compte expéditeur enregistré : {candidate.OutlookAccountEmail} (via Outlook).",
+            SenderRelayMode.OAuthBrowserAccount => $"Compte expéditeur navigateur actif : {candidate.OAuthConnectedEmail} ({(candidate.OAuthProvider == OAuthMailProvider.Microsoft ? "Microsoft Graph" : "Gmail API")}).",
+            SenderRelayMode.ExternalSmtpAccount => $"Compte expéditeur SMTP enregistré : {candidate.SmtpFromEmail} ({candidate.SmtpHost}:{candidate.SmtpPort}).",
+            _ => "Compte expéditeur défini sur Automatique (boîte d'origine)."
+        };
+        RaiseNotice(summary);
+        return OperationResult.Success(summary);
+    }
+
+    /// <summary>
+    /// Charge les identifiants OAuth facultatifs pré-déployés (oauth-defaults.json) s'ils existent sur le poste.
+    /// </summary>
+    public OAuthDefaultClientConfig GetOAuthBundledDefaults()
+    {
+        return _oauthRelayService?.LoadBundledDefaults() ?? new OAuthDefaultClientConfig();
+    }
+
+    /// <summary>
+    /// Lance la connexion OAuth 2.0 PKCE dans le navigateur (compatible 2FA/MFA), persiste les jetons chiffrés DPAPI
+    /// et active automatiquement ce compte comme expéditeur responsable des transferts.
+    /// </summary>
+    public async Task<OAuthSignInResult> ConnectOAuthBrowserSenderAsync(
+        OAuthMailProvider provider,
+        string clientId,
+        string? newPlainTextClientSecret,
+        string? tenantId,
+        string? loginHintEmail = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_oauthRelayService is null)
+        {
+            OAuthSignInResult unavailable = OAuthSignInResult.Failure(provider, "Le service de connexion navigateur OAuth n'est pas disponible.");
+            RaiseNotice(unavailable.Message);
+            return unavailable;
+        }
+
+        // Réutilise le Client Secret déjà chiffré si l'utilisateur reconduit une connexion sans le ressaisir.
+        string? effectiveSecret = newPlainTextClientSecret;
+        if (string.IsNullOrWhiteSpace(effectiveSecret)
+            && Configuration.SenderRelay.OAuthProvider == provider
+            && !string.IsNullOrWhiteSpace(Configuration.SenderRelay.OAuthClientSecretProtected))
+        {
+            effectiveSecret = _secretProtector is not null
+                ? _secretProtector.Unprotect(Configuration.SenderRelay.OAuthClientSecretProtected)
+                : Configuration.SenderRelay.OAuthClientSecretProtected;
+        }
+
+        // Si toujours vide, applique un éventuel secret pré-déployé pour Google depuis oauth-defaults.json.
+        OAuthDefaultClientConfig defaults = _oauthRelayService.LoadBundledDefaults();
+        string effectiveClientId = string.IsNullOrWhiteSpace(clientId)
+            ? (provider == OAuthMailProvider.Microsoft ? defaults.MicrosoftClientId : defaults.GoogleClientId)
+            : clientId.Trim();
+        string effectiveTenant = string.IsNullOrWhiteSpace(tenantId)
+            ? (string.IsNullOrWhiteSpace(defaults.MicrosoftTenantId) ? "common" : defaults.MicrosoftTenantId)
+            : tenantId.Trim();
+        if (string.IsNullOrWhiteSpace(effectiveSecret) && provider == OAuthMailProvider.Google)
+        {
+            effectiveSecret = defaults.GoogleClientSecret;
+        }
+
+        OAuthSignInResult signIn = await _oauthRelayService.SignInInBrowserAsync(
+            provider,
+            effectiveClientId,
+            effectiveSecret,
+            effectiveTenant,
+            loginHintEmail,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!signIn.Ok)
+        {
+            RaiseNotice(signIn.Message);
+            return signIn;
+        }
+
+        lock (_stateLock)
+        {
+            SenderRelayConfig updated = Configuration.SenderRelay.Clone();
+            updated.Mode = SenderRelayMode.OAuthBrowserAccount;
+            updated.OAuthProvider = signIn.Provider;
+            updated.OAuthClientId = signIn.ClientId;
+            updated.OAuthClientSecretProtected = signIn.ClientSecretProtected;
+            updated.OAuthTenantId = string.IsNullOrWhiteSpace(signIn.TenantId) ? "common" : signIn.TenantId;
+            updated.OAuthConnectedEmail = signIn.ConnectedEmail;
+            updated.OAuthConnectedName = signIn.ConnectedName;
+            updated.OAuthAccessTokenProtected = signIn.AccessTokenProtected;
+            updated.OAuthRefreshTokenProtected = signIn.RefreshTokenProtected;
+            updated.OAuthTokenExpiresAt = signIn.ExpiresAt;
+            Configuration.SenderRelay = updated;
+        }
+
+        await _configurationStore.SaveAsync(Configuration, cancellationToken).ConfigureAwait(false);
+        RaiseStateChanged();
+
+        if (IsListening)
+        {
+            await StartListenerAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        RaiseNotice(signIn.Message);
+        return signIn;
+    }
+
+    /// <summary>
+    /// Déconnecte le compte OAuth navigateur, efface les jetons chiffrés locaux et rebascule sur le mode Automatique.
+    /// </summary>
+    public async Task<OperationResult> DisconnectOAuthSenderAsync(CancellationToken cancellationToken = default)
+    {
+        string previousEmail;
+        lock (_stateLock)
+        {
+            previousEmail = Configuration.SenderRelay.OAuthConnectedEmail;
+            Configuration.SenderRelay.OAuthConnectedEmail = string.Empty;
+            Configuration.SenderRelay.OAuthConnectedName = string.Empty;
+            Configuration.SenderRelay.OAuthAccessTokenProtected = string.Empty;
+            Configuration.SenderRelay.OAuthRefreshTokenProtected = string.Empty;
+            Configuration.SenderRelay.OAuthTokenExpiresAt = null;
+            if (Configuration.SenderRelay.Mode == SenderRelayMode.OAuthBrowserAccount)
+            {
+                Configuration.SenderRelay.Mode = SenderRelayMode.AutoOriginAccount;
+            }
+        }
+
+        await _configurationStore.SaveAsync(Configuration, cancellationToken).ConfigureAwait(false);
+        RaiseStateChanged();
+
+        if (IsListening)
+        {
+            await StartListenerAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        string msg = string.IsNullOrWhiteSpace(previousEmail)
+            ? "Session OAuth déconnectée."
+            : $"Compte OAuth {previousEmail} déconnecté. Retour sur l'expéditeur automatique.";
+        RaiseNotice(msg);
+        return OperationResult.Success(msg);
+    }
+
+    /// <summary>
+    /// Envoie un email de diagnostic depuis le compte OAuth actuellement connecté afin de confirmer son fonctionnement.
+    /// </summary>
+    public async Task<OperationResult> TestOAuthSenderAsync(CancellationToken cancellationToken = default)
+    {
+        if (_oauthRelayService is null)
+        {
+            return OperationResult.Failure("Le service OAuth navigateur n'est pas disponible.");
+        }
+
+        SenderRelayConfig snapshot;
+        lock (_stateLock)
+        {
+            snapshot = Configuration.SenderRelay.Clone();
+        }
+
+        if (!snapshot.IsOAuthConnected)
+        {
+            OperationResult notConnected = OperationResult.Failure("Connectez d'abord votre compte dans le navigateur avant de lancer un test.");
+            RaiseNotice(notConnected.Message);
+            return notConnected;
+        }
+
+        snapshot.Mode = SenderRelayMode.OAuthBrowserAccount;
+        string testTarget = GetActiveRecipientEmails().FirstOrDefault() ?? snapshot.OAuthConnectedEmail;
+        OperationResult result = await _oauthRelayService
+            .TestConnectionAsync(snapshot, testTarget, cancellationToken)
+            .ConfigureAwait(false);
+
+        RaiseNotice(result.Message);
+        return result;
+    }
+
+    private void OnOAuthTokensRefreshed(object? sender, SenderRelayConfig refreshed)
+    {
+        bool changed = false;
+        lock (_stateLock)
+        {
+            if (string.Equals(Configuration.SenderRelay.OAuthConnectedEmail, refreshed.OAuthConnectedEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                Configuration.SenderRelay.OAuthAccessTokenProtected = refreshed.OAuthAccessTokenProtected;
+                Configuration.SenderRelay.OAuthRefreshTokenProtected = refreshed.OAuthRefreshTokenProtected;
+                Configuration.SenderRelay.OAuthTokenExpiresAt = refreshed.OAuthTokenExpiresAt;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            _ = PersistConfigSilentlyAsync();
+        }
+    }
+
+    private async Task PersistConfigSilentlyAsync()
+    {
+        try
+        {
+            await _configurationStore.SaveAsync(Configuration).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Ignore une erreur ponctuelle de sauvegarde après rafraîchissement silencieux de jeton.
+        }
+    }
+
+    /// <summary>
+    /// Teste l'envoi réel d'un message via la configuration SMTP externe saisie.
+    /// </summary>
+    public async Task<OperationResult> TestExternalSmtpAsync(
+        SenderRelayConfig candidateConfig,
+        string? newPlainTextSmtpPassword = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidateConfig);
+
+        if (_smtpRelayService is null)
+        {
+            return OperationResult.Failure("Le service de relais SMTP n'est pas disponible.");
+        }
+
+        SenderRelayConfig effective = candidateConfig.Clone();
+        if (!string.IsNullOrEmpty(newPlainTextSmtpPassword))
+        {
+            effective.SmtpPasswordProtected = _secretProtector is not null
+                ? _secretProtector.Protect(newPlainTextSmtpPassword)
+                : newPlainTextSmtpPassword;
+        }
+        else if (string.IsNullOrEmpty(effective.SmtpPasswordProtected))
+        {
+            effective.SmtpPasswordProtected = Configuration.SenderRelay.SmtpPasswordProtected;
+        }
+
+        string testTarget = GetActiveRecipientEmails().FirstOrDefault() ?? effective.SmtpFromEmail;
+        OperationResult result = await _smtpRelayService
+            .TestConnectionAsync(effective, testTarget, cancellationToken)
+            .ConfigureAwait(false);
+
+        RaiseNotice(result.Message);
+        return result;
     }
 
     /// <summary>
@@ -204,6 +629,25 @@ public sealed class RelaisOutlookCoordinator : IDisposable
             return missingResult;
         }
 
+        // Valide la configuration du compte expéditeur responsable des envois.
+        if (!Configuration.SenderRelay.IsValidForSending(out string? senderError))
+        {
+            OperationResult invalidSender = OperationResult.Failure(senderError ?? "Configurez un compte expéditeur valide dans Redirections & Règles.");
+            RaiseNotice(invalidSender.Message);
+            return invalidSender;
+        }
+
+        // Si l'utilisateur filtre explicitement les boîtes sources, vérifie qu'au moins une boîte détectée est cochée.
+        IReadOnlyList<OutlookStore> primaryStores = GetActiveSourceMailboxes();
+        if (Configuration.Rules.FilterSourceMailboxes
+            && primaryStores.Count > 0
+            && !primaryStores.Any(s => Configuration.Rules.IsStoreMonitored(s.Id)))
+        {
+            OperationResult noSource = OperationResult.Failure("Sélectionnez au moins une boîte mail source à surveiller.");
+            RaiseNotice(noSource.Message);
+            return noSource;
+        }
+
         // Si Outlook était déconnecté, retente une détection automatique avant de démarrer l'écoute.
         if (!await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -212,9 +656,9 @@ public sealed class RelaisOutlookCoordinator : IDisposable
             return disconnected;
         }
 
-        // Demande à la passerelle Outlook d'activer l'écoute temps réel.
+        // Demande à la passerelle Outlook d'activer l'écoute temps réel avec les règles et le compte expéditeur actifs.
         OperationResult result = await _outlookGateway
-            .StartListenerAsync(activeRecipients, Configuration.Rules.Clone(), cancellationToken)
+            .StartListenerAsync(activeRecipients, Configuration.Rules.Clone(), Configuration.SenderRelay.Clone(), cancellationToken)
             .ConfigureAwait(false);
 
         // Met à jour l'état d'écoute en cas de succès.
@@ -560,13 +1004,14 @@ public sealed class RelaisOutlookCoordinator : IDisposable
             return disconnected;
         }
 
-        // Déclenche le transfert réel via la passerelle Outlook.
+        // Déclenche le transfert réel via la passerelle Outlook (avec le compte expéditeur configuré).
         IReadOnlyList<ForwardEmailItemResult> results = await _outlookGateway
             .ForwardEmailsAsync(
                 new[] { entryId },
                 activeRecipients,
                 Configuration.Rules.MarkAsRead,
                 Configuration.Rules.SkipAlreadyForwarded,
+                Configuration.SenderRelay.Clone(),
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -586,9 +1031,10 @@ public sealed class RelaisOutlookCoordinator : IDisposable
             return OperationResult.Success("Email transféré avec succès.");
         }
 
-        // En cas d'échec, enregistre le statut d'erreur et informe l'utilisateur.
+        // En cas d'échec, enregistre le statut d'erreur, persiste dans l'historique et informe l'utilisateur.
         string errorDetail = itemResult?.Error ?? "Erreur lors du transfert de cet email.";
         MarkEmailAsErrorInState(entryId, errorDetail);
+        await PersistTransferHistoryAsync(cancellationToken).ConfigureAwait(false);
         RaiseNotice(errorDetail);
         RaiseStateChanged();
         return OperationResult.Failure(errorDetail);
@@ -694,13 +1140,14 @@ public sealed class RelaisOutlookCoordinator : IDisposable
                 // Tente le transfert réel du message courant via la passerelle Outlook.
                 try
                 {
-                    // Exécute le transfert unitaire avec marquage lu et étiquetage de catégorie.
+                    // Exécute le transfert unitaire avec marquage lu, catégorie et compte expéditeur configuré.
                     IReadOnlyList<ForwardEmailItemResult> stepResults = await _outlookGateway
                         .ForwardEmailsAsync(
                             new[] { entryId },
                             activeRecipients,
                             options.MarkAsRead,
                             options.SkipAlreadyForwarded,
+                            Configuration.SenderRelay.Clone(),
                             cancellationToken)
                         .ConfigureAwait(false);
 
@@ -851,7 +1298,10 @@ public sealed class RelaisOutlookCoordinator : IDisposable
     private void OnGatewayIncomingMailDetected(object? sender, OutlookEmail incoming)
     {
         // Lance le traitement asynchrone sans bloquer le thread COM de la passerelle.
-        _ = ProcessIncomingMailAsync(incoming, isAlreadyForwardedByGateway: incoming.Status == EmailTransferStatus.Forwarded);
+        bool alreadyHandledByGateway = incoming.Status is EmailTransferStatus.Forwarded
+            or EmailTransferStatus.Error
+            or EmailTransferStatus.Skipped;
+        _ = ProcessIncomingMailAsync(incoming, isAlreadyHandledByGateway: alreadyHandledByGateway);
     }
 
     /// <summary>
@@ -859,18 +1309,33 @@ public sealed class RelaisOutlookCoordinator : IDisposable
     /// </summary>
     private async Task ProcessIncomingMailAsync(
         OutlookEmail incoming,
-        bool isAlreadyForwardedByGateway,
+        bool isAlreadyHandledByGateway,
         CancellationToken cancellationToken = default)
     {
         // Récupère les adresses destinataires actives.
         IReadOnlyList<string> activeRecipients = GetActiveRecipientEmails();
 
-        // Si la passerelle COM a déjà exécuté le transfert réel, met simplement à jour l'état et les compteurs.
-        if (isAlreadyForwardedByGateway)
+        // Si la passerelle COM a déjà exécuté le traitement (succès, erreur ou ignoré), enregistre simplement le résultat sans relancer.
+        if (isAlreadyHandledByGateway)
         {
-            // Enregistre l'email transféré en tête de liste et incrémente les compteurs.
-            InsertOrUpdateIncomingEmail(incoming, incrementRecipients: true);
-            await PersistTransferHistoryAsync(cancellationToken).ConfigureAwait(false);
+            if (incoming.Status == EmailTransferStatus.Forwarded)
+            {
+                InsertOrUpdateIncomingEmail(incoming, incrementRecipients: true);
+                await PersistTransferHistoryAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else if (incoming.Status == EmailTransferStatus.Error)
+            {
+                incoming.ForwardedAt ??= DateTimeOffset.UtcNow;
+                incoming.TransferOrigin ??= EmailTransferOrigin.NewMail;
+                InsertOrUpdateIncomingEmail(incoming, incrementRecipients: false);
+                await PersistTransferHistoryAsync(cancellationToken).ConfigureAwait(false);
+                RaiseNotice($"Échec du transfert ({incoming.Subject}) : {incoming.ErrorMessage}");
+            }
+            else
+            {
+                InsertOrUpdateIncomingEmail(incoming, incrementRecipients: false);
+            }
+
             RaiseStateChanged();
             return;
         }
@@ -903,13 +1368,14 @@ public sealed class RelaisOutlookCoordinator : IDisposable
             return;
         }
 
-        // Demande à la passerelle de transférer le message entrant.
+        // Demande à la passerelle de transférer le message entrant avec le compte expéditeur configuré.
         IReadOnlyList<ForwardEmailItemResult> results = await _outlookGateway
             .ForwardEmailsAsync(
                 new[] { incoming.EntryId },
                 activeRecipients,
                 Configuration.Rules.MarkAsRead,
                 Configuration.Rules.SkipAlreadyForwarded,
+                Configuration.SenderRelay.Clone(),
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -928,10 +1394,14 @@ public sealed class RelaisOutlookCoordinator : IDisposable
         }
         else
         {
-            // Marque le message en erreur.
+            // Marque le message en erreur, conserve l'horodatage de tentative et persiste pour affichage dans Transferts récents.
             incoming.Status = EmailTransferStatus.Error;
             incoming.ErrorMessage = results.FirstOrDefault()?.Error ?? "Échec du transfert automatique.";
+            incoming.ForwardedAt = DateTimeOffset.UtcNow;
+            incoming.TransferOrigin = EmailTransferOrigin.NewMail;
             InsertOrUpdateIncomingEmail(incoming, incrementRecipients: false);
+            await PersistTransferHistoryAsync(cancellationToken).ConfigureAwait(false);
+            RaiseNotice($"Échec du transfert : {incoming.ErrorMessage}");
         }
 
         // Notifie les vues de la mise à jour.
@@ -955,6 +1425,10 @@ public sealed class RelaisOutlookCoordinator : IDisposable
                 // Remplace la liste des magasins et dossiers.
                 Stores = new List<OutlookStore>(scanResult.Stores);
                 Folders = new List<OutlookFolder>(scanResult.Folders);
+                if (scanResult.Accounts.Count > 0)
+                {
+                    Accounts = new List<OutlookAccount>(scanResult.Accounts);
+                }
             }
             else
             {
@@ -987,14 +1461,14 @@ public sealed class RelaisOutlookCoordinator : IDisposable
                 emailMap.TryAdd(historic.EntryId, historic.Clone());
             }
 
-            // Fusionne chaque email nouvellement scanné sans écraser un statut déjà transféré.
+            // Fusionne chaque email nouvellement scanné sans écraser un statut déjà transféré ou en erreur connue.
             foreach (OutlookEmail scanned in scanResult.Emails)
             {
-                // Vérifie si cet email existait déjà en mémoire avec le statut Transféré.
+                // Vérifie si cet email existait déjà en mémoire avec le statut Transféré ou Erreur.
                 if (emailMap.TryGetValue(scanned.EntryId, out OutlookEmail? existing)
-                    && existing.Status == EmailTransferStatus.Forwarded)
+                    && existing.Status is EmailTransferStatus.Forwarded or EmailTransferStatus.Error)
                 {
-                    // Conserve la fiche transférée existante avec ses destinataires et son horodatage.
+                    // Conserve la fiche existante avec ses destinataires, son horodatage ou sa cause d'erreur.
                     emailMap[scanned.EntryId] = existing;
                 }
                 else
@@ -1108,28 +1582,32 @@ public sealed class RelaisOutlookCoordinator : IDisposable
         {
             // Recherche le message par EntryID.
             OutlookEmail? email = Emails.FirstOrDefault(e => string.Equals(e.EntryId, entryId, StringComparison.Ordinal));
-            // Si trouvé, enregistre son statut d'erreur et le détail.
+            // Si trouvé, enregistre son statut d'erreur, l'horodatage de tentative et le détail de diagnostic.
             if (email is not null)
             {
-                // Passe le statut à Erreur.
                 email.Status = EmailTransferStatus.Error;
-                // Conserve le message de diagnostic.
                 email.ErrorMessage = errorMessage;
+                email.ForwardedAt = DateTimeOffset.UtcNow;
+                email.TransferOrigin ??= email.IsPst
+                    ? EmailTransferOrigin.Pst
+                    : email.IsArchive
+                        ? EmailTransferOrigin.Archive
+                        : EmailTransferOrigin.Manual;
             }
         }
     }
 
     /// <summary>
-    /// Synchronise les derniers emails transférés dans Configuration.TransferHistory et sauvegarde sur disque.
+    /// Synchronise les derniers emails transférés (et tentatives en erreur) dans Configuration.TransferHistory et sauvegarde sur disque.
     /// </summary>
     private async Task PersistTransferHistoryAsync(CancellationToken cancellationToken)
     {
-        // Met à jour l'historique limité aux 250 transferts les plus récents pour garder un fichier JSON léger.
+        // Met à jour l'historique limité aux 250 entrées les plus récentes pour garder un fichier JSON léger.
         lock (_stateLock)
         {
-            // Extrait et trie les emails transférés du plus récent au plus ancien.
+            // Extrait et trie les emails transférés ou en erreur du plus récent au plus ancien.
             Configuration.TransferHistory = Emails
-                .Where(static e => e.Status == EmailTransferStatus.Forwarded)
+                .Where(static e => e.Status is EmailTransferStatus.Forwarded or EmailTransferStatus.Error)
                 .OrderByDescending(static e => e.ForwardedAt ?? e.ReceivedAt)
                 .Take(250)
                 .Select(static e => e.Clone())
@@ -1162,8 +1640,12 @@ public sealed class RelaisOutlookCoordinator : IDisposable
             return;
         }
 
-        // Désabonne l'événement entrant de la passerelle.
+        // Désabonne l'événement entrant de la passerelle et le renouvellement OAuth.
         _outlookGateway.IncomingMailDetected -= OnGatewayIncomingMailDetected;
+        if (_oauthRelayService is not null)
+        {
+            _oauthRelayService.TokensRefreshed -= OnOAuthTokensRefreshed;
+        }
         // Libère la passerelle Outlook et ses éventuels objets COM.
         _outlookGateway.Dispose();
         // Marque l'instance comme libérée.

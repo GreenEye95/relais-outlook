@@ -50,6 +50,24 @@ public sealed class EmailRowViewModel : ObservableObject
     public bool IsArchive => Model.IsArchive;
     public bool IsPst => Model.IsPst;
     public EmailTransferStatus Status => Model.Status;
+    public bool IsError => Model.Status == EmailTransferStatus.Error;
+    public bool IsForwarded => Model.Status == EmailTransferStatus.Forwarded;
+
+    // Message d'erreur détaillé en cas d'échec de transfert.
+    public string ErrorMessage => string.IsNullOrWhiteSpace(Model.ErrorMessage)
+        ? "Erreur inconnue lors du transfert de cet email."
+        : Model.ErrorMessage;
+
+    // Info-bulle affichée au survol de la souris uniquement lorsque le message est en erreur.
+    public string? ErrorHoverTooltip => IsError
+        ? $"Échec du transfert — Cause :\n{ErrorMessage}"
+        : null;
+
+    // Libellé compact du statut affiché dans la vue Transferts récents.
+    public string TransferStatusDisplay => IsError ? "⚠ Erreur" : "✓ Transféré";
+
+    // Libellé du bouton d'action dans Transferts récents ("Réessayer" en cas d'erreur, "Renvoyer" sinon).
+    public string ReforwardActionLabel => IsError ? "↻ Réessayer" : "↻ Renvoyer";
 
     // Calcule l'origine effective de transfert pour l'affichage en colonne.
     public EmailTransferOrigin EffectiveOrigin =>

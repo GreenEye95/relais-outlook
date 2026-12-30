@@ -48,6 +48,15 @@
                                  Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis"
                                  ToolTip="{Binding Store.FilePath}" Margin="0,2,0,8" />
 
+                      <!-- Activation directe du transfert automatique pour cette boîte détectée -->
+                      <CheckBox Content="Activer le transfert auto sur cette boîte"
+                                IsChecked="{Binding IsMonitored}"
+                                Visibility="{Binding CanToggleMonitoring, Converter={StaticResource BoolToVis}}"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource AccentForegroundBrush}"
+                                Margin="0,0,0,8" />
+
                       <!-- Liste des dossiers enfants -->
                       <ItemsControl ItemsSource="{Binding Folders}">
                         <ItemsControl.ItemTemplate>
@@ -116,7 +125,20 @@
                         Visibility="{Binding IsEmpty, Converter={StaticResource InvBoolToVis}}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Border Padding="14,11" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Border Padding="14,11" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                        ToolTip="{Binding ErrorHoverTooltip}"
+                        ToolTipService.InitialShowDelay="150"
+                        ToolTipService.ShowDuration="20000">
+                  <Border.Style>
+                    <Style TargetType="Border">
+                      <Setter Property="Background" Value="Transparent" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsError}" Value="True">
+                          <Setter Property="Background" Value="{DynamicResource DangerSoftBrush}" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Border.Style>
                   <Grid>
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*" />
@@ -147,8 +169,25 @@
                     <TextBlock Grid.Column="1" Text="{Binding ReceivedAtFullDisplay}" FontFamily="Consolas" FontSize="11.5"
                                Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
 
-                    <TextBlock Grid.Column="2" Text="{Binding MailboxStatusDisplay}" FontSize="12" FontWeight="Medium"
-                               Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding MailboxStatusDisplay}" FontSize="12" FontWeight="SemiBold"
+                               ToolTip="{Binding ErrorHoverTooltip}"
+                               ToolTipService.InitialShowDelay="120"
+                               ToolTipService.ShowDuration="20000"
+                               VerticalAlignment="Center">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsError}" Value="True">
+                              <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsForwarded}" Value="True">
+                              <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
 
                     <Button Grid.Column="3" Content="Transférer"
                             Command="{Binding DataContext.ForwardSingleEmailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"

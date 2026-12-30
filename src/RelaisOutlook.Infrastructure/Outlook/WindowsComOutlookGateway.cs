@@ -26,6 +26,21 @@ public sealed class WindowsComOutlookGateway : IDisposable
     // Identifiant MAPI de la boîte de réception par défaut (olFolderInbox = 6).
     private const int OlFolderInbox = 6;
 
+    // Identifiant MAPI d'un nouvel email vide (olMailItem = 0) et pièce jointe par valeur (olByValue = 1).
+    private const int OlMailItem = 0;
+    private const int OlAttachByValue = 1;
+    // Identifiants MAPI des formats de corps (olFormatPlain = 1, olFormatHTML = 2, olFormatRichText = 3).
+    private const int OlFormatPlain = 1;
+
+    // Propriété MAPI Content-ID utilisée pour les images intégrées dans le corps HTML (cid:...).
+    private const string PrAttachContentIdSchema = "http://schemas.microsoft.com/mapi/proptag/0x3712001F";
+
+    // Service optionnel de relais SMTP externe (utilisé lorsque l'expéditeur choisi est un compte externe saisi manuellement).
+    private readonly ISmtpRelayService? _smtpRelayService;
+
+    // Service optionnel de relais OAuth 2.0 navigateur (Microsoft Graph / Gmail API avec 2FA/MFA).
+    private readonly IOAuthBrowserRelayService? _oauthRelayService;
+
     // Répartiteur STA garantissant que chaque appel COM s'exécute dans le bon appartement.
     private readonly StaComDispatcher _staDispatcher = new();
 
@@ -56,6 +71,9 @@ public sealed class WindowsComOutlookGateway : IDisposable
     // Règles actives appliquées lors de l'écoute temps réel.
     private ForwardingRules _activeRules = new();
 
+    // Configuration du compte expéditeur responsable des envois lors de l'écoute temps réel.
+    private SenderRelayConfig _activeSenderRelay = new();
+
     // Horodatage UTC de la dernière synchronisation silencieuse SendAndReceive(false) pour éviter les appels trop rapprochés.
     private DateTimeOffset _lastSilentSyncUtc = DateTimeOffset.MinValue;
 
@@ -64,6 +82,35 @@ public sealed class WindowsComOutlookGateway : IDisposable
 
     // Indique si la passerelle a déjà été libérée.
     private bool _disposed;
+
+    /// <summary>
+    /// Initialise la passerelle COM Windows avec les services optionnels de relais SMTP externe et OAuth 2.0 navigateur.
+    /// </summary>
+    public WindowsComOutlookGateway(
+        ISmtpRelayService? smtpRelayService = null,
+        IOAuthBrowserRelayService? oauthRelayService = null)
+    {
+        _smtpRelayService = smtpRelayService;
+        _oauthRelayService = oauthRelayService;
+        if (_oauthRelayService is not null)
+        {
+            _oauthRelayService.TokensRefreshed += OnOAuthTokensRefreshed;
+        }
+    }
+
+    private void OnOAuthTokensRefreshed(object? sender, SenderRelayConfig refreshed)
+    {
+        lock (_listenerLock)
+        {
+            if (_activeSenderRelay.Mode == SenderRelayMode.OAuthBrowserAccount
+                && string.Equals(_activeSenderRelay.OAuthConnectedEmail, refreshed.OAuthConnectedEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                _activeSenderRelay.OAuthAccessTokenProtected = refreshed.OAuthAccessTokenProtected;
+                _activeSenderRelay.OAuthRefreshTokenProtected = refreshed.OAuthRefreshTokenProtected;
+                _activeSenderRelay.OAuthTokenExpiresAt = refreshed.OAuthTokenExpiresAt;
+            }
+        }
+    }
 
     /// <summary>
     /// Événement déclenché dès qu'un email entrant a été détecté et traité par l'écoute temps réel.
@@ -177,13 +224,29 @@ public sealed class WindowsComOutlookGateway : IDisposable
             // Libère la collection Stores.
             ComInteropHelper.SafeReleaseComObject(storesCollection);
 
+            // Liste également les comptes d'envoi configurés dans Outlook lors d'un scan complet.
+            List<OutlookAccount> accountsOut = archivesOnly ? new List<OutlookAccount>() : EnumerateAccountsOnSta();
+
             // Retourne le résultat consolidé.
             return new ScanResult
             {
                 Stores = storesOut,
                 Folders = foldersOut,
-                Emails = emailsOut
+                Emails = emailsOut,
+                Accounts = accountsOut
             };
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Liste l'ensemble des comptes d'envoi configurés dans Outlook (Session.Accounts).
+    /// </summary>
+    public Task<IReadOnlyList<OutlookAccount>> GetAccountsAsync(CancellationToken cancellationToken = default)
+    {
+        return _staDispatcher.InvokeAsync<IReadOnlyList<OutlookAccount>>(() =>
+        {
+            EnsureOutlookConnectedOrThrow();
+            return EnumerateAccountsOnSta();
         }, cancellationToken);
     }
 
@@ -353,18 +416,36 @@ public sealed class WindowsComOutlookGateway : IDisposable
     }
 
     /// <summary>
-    /// Active l'écoute temps réel NewMailEx via IConnectionPoint + une minuterie de sécurité périodique.
+    /// Active l'écoute temps réel NewMailEx via IConnectionPoint + une minuterie de sécurité périodique multi-boîtes.
     /// </summary>
     public Task<OperationResult> StartListenerAsync(
         IReadOnlyList<string> recipients,
         ForwardingRules rules,
+        SenderRelayConfig? senderRelay = null,
         CancellationToken cancellationToken = default)
     {
-        // Stocke les destinataires et règles actives de manière thread-safe.
+        SenderRelayConfig effectiveSender = senderRelay?.Clone() ?? new SenderRelayConfig();
+        if (!effectiveSender.IsValidForSending(out string? senderError))
+        {
+            return Task.FromResult(OperationResult.Failure(senderError ?? "Configuration du compte expéditeur invalide."));
+        }
+
+        if (effectiveSender.Mode == SenderRelayMode.ExternalSmtpAccount && _smtpRelayService is null)
+        {
+            return Task.FromResult(OperationResult.Failure("Le service de relais SMTP externe n'est pas initialisé."));
+        }
+
+        if (effectiveSender.Mode == SenderRelayMode.OAuthBrowserAccount && _oauthRelayService is null)
+        {
+            return Task.FromResult(OperationResult.Failure("Le service de relais OAuth navigateur n'est pas initialisé."));
+        }
+
+        // Stocke les destinataires, règles et expéditeur actifs de manière thread-safe.
         lock (_listenerLock)
         {
             _activeRecipients = recipients.ToList();
             _activeRules = rules.Clone();
+            _activeSenderRelay = effectiveSender;
         }
 
         // Exécute l'abonnement COM NewMailEx sur le thread STA.
@@ -373,8 +454,12 @@ public sealed class WindowsComOutlookGateway : IDisposable
             // Garantit une connexion Outlook active.
             EnsureOutlookConnectedOrThrow();
 
-            // Mémorise les messages déjà présents dans la boîte de réception de CHAQUE boîte active (compte principal, secondaires, partagées).
-            int monitoredMailboxes = SeedExistingInboxEntryIdsOnSta();
+            // Mémorise les messages déjà présents dans la boîte de réception de chaque boîte source sélectionnée.
+            int monitoredMailboxes = SeedExistingInboxEntryIdsOnSta(rules);
+            if (rules.FilterSourceMailboxes && monitoredMailboxes == 0)
+            {
+                return OperationResult.Failure("Sélectionnez au moins une boîte mail source active avant de démarrer l'écoute.");
+            }
 
             // Détache un éventuel ancien récepteur COM.
             _newMailSink?.Dispose();
@@ -393,13 +478,20 @@ public sealed class WindowsComOutlookGateway : IDisposable
             _watchdogTimer?.Dispose();
             _watchdogTimer = new Timer(_ => TriggerWatchdogInboxCheck(), null, intervalMs, intervalMs);
 
-            // Construit un message de statut transparent indiquant le nombre de boîtes surveillées.
+            // Construit un message de statut transparent indiquant boîtes surveillées et expéditeur actif.
             string mailboxLabel = monitoredMailboxes > 1
                 ? $"{monitoredMailboxes} boîtes surveillées"
                 : "1 boîte surveillée";
+            string senderLabel = effectiveSender.Mode switch
+            {
+                SenderRelayMode.SpecificOutlookAccount => $" · envoi via {effectiveSender.OutlookAccountEmail}",
+                SenderRelayMode.OAuthBrowserAccount => $" · envoi OAuth via {effectiveSender.OAuthConnectedEmail}",
+                SenderRelayMode.ExternalSmtpAccount => $" · envoi SMTP via {effectiveSender.SmtpFromEmail}",
+                _ => string.Empty
+            };
             string message = sinkAttached
-                ? $"Écoute temps réel NewMailEx + veille multi-boîtes activée ({mailboxLabel})."
-                : $"Écoute multi-boîtes activée ({mailboxLabel}, mode surveillance périodique MAPI).";
+                ? $"Écoute temps réel activée ({mailboxLabel}{senderLabel})."
+                : $"Écoute périodique MAPI activée ({mailboxLabel}{senderLabel}).";
 
             // Journalise le démarrage.
             LogRecorded?.Invoke(this, new ListenerEventLog
@@ -426,6 +518,11 @@ public sealed class WindowsComOutlookGateway : IDisposable
         }
 
         // Libère la minuterie de sécurité.
+        if (_oauthRelayService is not null)
+        {
+            _oauthRelayService.TokensRefreshed -= OnOAuthTokensRefreshed;
+        }
+
         _watchdogTimer?.Dispose();
         _watchdogTimer = null;
 
@@ -441,17 +538,55 @@ public sealed class WindowsComOutlookGateway : IDisposable
     }
 
     /// <summary>
-    /// Transfère une liste d'emails par leur EntryID via MailItem.Forward() -> Recipients.Add() -> Send().
+    /// Transfère une liste d'emails par leur EntryID selon le compte expéditeur configuré
+    /// (transfert natif Outlook, extraction + compte Outlook désigné, ou extraction + relais SMTP externe).
     /// </summary>
-    public Task<IReadOnlyList<ForwardEmailItemResult>> ForwardEmailsAsync(
+    public async Task<IReadOnlyList<ForwardEmailItemResult>> ForwardEmailsAsync(
         IReadOnlyList<string> entryIds,
         IReadOnlyList<string> recipients,
         bool markAsRead,
         bool tagForwardedCategory,
+        SenderRelayConfig? senderRelay = null,
         CancellationToken cancellationToken = default)
     {
-        // Exécute tous les transferts COM sur le thread STA.
-        return _staDispatcher.InvokeAsync<IReadOnlyList<ForwardEmailItemResult>>(() =>
+        SenderRelayConfig effectiveSender = senderRelay?.Clone() ?? new SenderRelayConfig();
+        if (!effectiveSender.IsValidForSending(out string? validationError))
+        {
+            return entryIds
+                .Select(id => new ForwardEmailItemResult { EntryId = id, Ok = false, Error = validationError ?? "Expéditeur invalide." })
+                .ToList();
+        }
+
+        // Modes réseau externes (OAuth navigateur ou SMTP externe) : extrait sur STA (rapide), envoie hors STA, puis applique lu + catégorie sur STA.
+        if (effectiveSender.Mode is SenderRelayMode.ExternalSmtpAccount or SenderRelayMode.OAuthBrowserAccount)
+        {
+            bool isOAuth = effectiveSender.Mode == SenderRelayMode.OAuthBrowserAccount;
+            if ((isOAuth && _oauthRelayService is null) || (!isOAuth && _smtpRelayService is null))
+            {
+                string missingMsg = isOAuth ? "Service OAuth navigateur indisponible." : "Service SMTP externe indisponible.";
+                return entryIds
+                    .Select(id => new ForwardEmailItemResult { EntryId = id, Ok = false, Error = missingMsg })
+                    .ToList();
+            }
+
+            List<ForwardEmailItemResult> externalResults = new();
+            foreach (string entryId in entryIds)
+            {
+                ForwardEmailItemResult itemResult = await ExtractAndRelayOffStaAsync(
+                    entryId,
+                    recipients,
+                    markAsRead,
+                    tagForwardedCategory,
+                    effectiveSender,
+                    explicitStoreId: null,
+                    cancellationToken).ConfigureAwait(false);
+                externalResults.Add(itemResult);
+            }
+            return externalResults;
+        }
+
+        // Modes Outlook COM (compte d'origine automatique ou compte Outlook désigné) : exécutés sur le thread STA.
+        return await _staDispatcher.InvokeAsync<IReadOnlyList<ForwardEmailItemResult>>(() =>
         {
             // Garantit une connexion Outlook active.
             EnsureOutlookConnectedOrThrow();
@@ -462,23 +597,83 @@ public sealed class WindowsComOutlookGateway : IDisposable
             // Traite chaque EntryID indépendamment pour qu'une erreur unitaire n'interrompe pas les autres.
             foreach (string entryId in entryIds)
             {
-                // Exécute le transfert du message courant et stocke le résultat.
-                results.Add(ForwardSingleItemOnSta(entryId, recipients, markAsRead, tagForwardedCategory));
+                results.Add(ForwardSingleItemOnSta(entryId, recipients, markAsRead, tagForwardedCategory, effectiveSender));
             }
 
-            // Retourne la liste complète des bilans.
             return results;
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Effectue le transfert COM réel d'un email unique sur le thread STA.
+    /// Extrait un email Outlook sur STA, l'expédie hors STA via OAuth 2.0 (Graph/Gmail) ou SMTP externe puis applique les post-actions MAPI sur STA.
+    /// </summary>
+    private async Task<ForwardEmailItemResult> ExtractAndRelayOffStaAsync(
+        string entryId,
+        IReadOnlyList<string> recipients,
+        bool markAsRead,
+        bool tagForwardedCategory,
+        SenderRelayConfig senderConfig,
+        string? explicitStoreId,
+        CancellationToken cancellationToken)
+    {
+        ProviderSizeLimit sizeLimit = AttachmentDeliveryPlanner.ResolveSizeLimit(senderConfig);
+        (ExtractedEmailContent? Extracted, string? Error) extraction = await _staDispatcher.InvokeAsync(() =>
+        {
+            EnsureOutlookConnectedOrThrow();
+            return TryExtractEmailByIdOnSta(entryId.Trim(), explicitStoreId, includeAttachments: true, sizeLimit.MaxEncodedBytes);
+        }, cancellationToken).ConfigureAwait(false);
+
+        if (extraction.Extracted is null)
+        {
+            return new ForwardEmailItemResult
+            {
+                EntryId = entryId,
+                Ok = false,
+                Error = extraction.Error ?? "Impossible d'extraire le message depuis Outlook."
+            };
+        }
+
+        OperationResult sendResult = senderConfig.Mode == SenderRelayMode.OAuthBrowserAccount
+            ? await _oauthRelayService!
+                .SendExtractedEmailAsync(extraction.Extracted, senderConfig, recipients, includeAttachments: true, cancellationToken)
+                .ConfigureAwait(false)
+            : await _smtpRelayService!
+                .SendExtractedEmailAsync(extraction.Extracted, senderConfig, recipients, includeAttachments: true, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (!sendResult.Ok)
+        {
+            return new ForwardEmailItemResult { EntryId = entryId, Ok = false, Error = sendResult.Message };
+        }
+
+        // L'envoi a réussi : applique le marquage lu + catégorie anti-doublon sur le message source dans Outlook.
+        try
+        {
+            await _staDispatcher.InvokeAsync(() =>
+            {
+                if (EnsureOutlookConnectedOnSta())
+                {
+                    ApplyPostForwardActionsByIdOnSta(entryId.Trim(), extraction.Extracted.StoreId, markAsRead, tagForwardedCategory);
+                }
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // L'email a bien été envoyé ; une erreur de marquage lu/catégorie ne doit pas annuler le succès d'envoi.
+        }
+
+        return new ForwardEmailItemResult { EntryId = entryId, Ok = true };
+    }
+
+    /// <summary>
+    /// Effectue le transfert COM réel d'un email unique sur le thread STA (natif ou via extraction + compte Outlook choisi).
     /// </summary>
     private ForwardEmailItemResult ForwardSingleItemOnSta(
         string entryId,
         IReadOnlyList<string> recipients,
         bool markAsRead,
         bool tagForwardedCategory,
+        SenderRelayConfig? senderRelay = null,
         string? explicitStoreId = null)
     {
         // Références COM locales à libérer systématiquement dans finally.
@@ -504,62 +699,63 @@ public sealed class WindowsComOutlookGateway : IDisposable
                 return new ForwardEmailItemResult { EntryId = entryId, Ok = false, Error = $"Classe non-email ({itemClass})." };
             }
 
-            // Crée le brouillon de transfert Outlook conservant les pièces jointes natives.
-            forwardDraft = ComInteropHelper.InvokeMethod(mailItem, "Forward");
-            if (forwardDraft is null)
-            {
-                return new ForwardEmailItemResult { EntryId = entryId, Ok = false, Error = "Impossible de créer le brouillon de transfert." };
-            }
+            ProviderSizeLimit sizeLimit = AttachmentDeliveryPlanner.ResolveSizeLimit(senderRelay);
 
-            // Récupère la collection Recipients du brouillon de transfert.
-            draftRecipients = ComInteropHelper.GetProperty(forwardDraft, "Recipients");
-            if (draftRecipients is not null)
+            // Si un compte Outlook spécifique est choisi, OU si les pièces jointes dépassent la limite sûre (ex. 100 Mo ou somme > 25 Mo),
+            // extrait l'email et applique le planificateur intelligent (note fichier trop lourd / fractionnement [1/N]..[N/N]).
+            bool useExplicitAccount = senderRelay is { Mode: SenderRelayMode.SpecificOutlookAccount }
+                && !string.IsNullOrWhiteSpace(senderRelay.OutlookAccountEmail);
+            bool requiresSmartAttachmentPlan = !useExplicitAccount && ShouldUseSmartAttachmentPlanningOnSta(mailItem, sizeLimit.MaxEncodedBytes);
+
+            if (useExplicitAccount || requiresSmartAttachmentPlan)
             {
-                // Ajoute chaque adresse destinataire configurée dans le champ "À".
-                foreach (string target in recipients)
+                string storeId = explicitStoreId ?? (_entryStoreMap.TryGetValue(entryId, out string? cached) ? cached : string.Empty);
+                ExtractedEmailContent extracted = ExtractMailItemOnSta(
+                    mailItem,
+                    entryId,
+                    storeId,
+                    string.Empty,
+                    includeAttachments: true,
+                    maxSingleAttachmentRawBytes: sizeLimit.MaxEncodedBytes);
+                string? targetAccount = useExplicitAccount ? senderRelay!.OutlookAccountEmail.Trim() : null;
+                SendExtractedViaOutlookAccountOnSta(extracted, targetAccount, recipients, sizeLimit);
+            }
+            else
+            {
+                // Mode automatique (pièces jointes dans la limite) : transfert natif Outlook.
+                forwardDraft = ComInteropHelper.InvokeMethod(mailItem, "Forward");
+                if (forwardDraft is null)
                 {
-                    // Ajoute le destinataire et libère immédiatement l'objet Recipient retourné.
-                    object? addedRecipient = ComInteropHelper.InvokeMethod(draftRecipients, "Add", target);
-                    ComInteropHelper.SafeReleaseComObject(addedRecipient);
+                    return new ForwardEmailItemResult { EntryId = entryId, Ok = false, Error = "Impossible de créer le brouillon de transfert." };
                 }
 
-                // Résout les adresses avant l'envoi.
-                _ = ComInteropHelper.InvokeMethod(draftRecipients, "ResolveAll");
-            }
+                // Récupère la collection Recipients du brouillon de transfert.
+                draftRecipients = ComInteropHelper.GetProperty(forwardDraft, "Recipients");
+                if (draftRecipients is not null)
+                {
+                    // Ajoute chaque adresse destinataire configurée dans le champ "À".
+                    foreach (string target in recipients)
+                    {
+                        object? addedRecipient = ComInteropHelper.InvokeMethod(draftRecipients, "Add", target);
+                        ComInteropHelper.SafeReleaseComObject(addedRecipient);
+                    }
 
-            // Envoie effectivement le message transféré via Outlook.
-            ComInteropHelper.InvokeMethod(forwardDraft, "Send");
+                    // Résout les adresses avant l'envoi.
+                    _ = ComInteropHelper.InvokeMethod(draftRecipients, "ResolveAll");
+                }
 
-            // Si la fenêtre Outlook est fermée (mode arrière-plan sans Explorer), déclenche un Envoi/Réception silencieux
-            // pour vider immédiatement la Boîte d'envoi vers Exchange sans attendre l'ouverture d'Outlook.
-            if (IsOutlookRunningHeadlessOnSta())
-            {
-                TriggerSilentSendAndReceiveOnSta(forceImmediate: true);
+                // Envoie effectivement le message transféré via Outlook.
+                ComInteropHelper.InvokeMethod(forwardDraft, "Send");
+
+                // Si la fenêtre Outlook est fermée, vide immédiatement la Boîte d'envoi vers Exchange.
+                if (IsOutlookRunningHeadlessOnSta())
+                {
+                    TriggerSilentSendAndReceiveOnSta(forceImmediate: true);
+                }
             }
 
             // Applique les post-actions sur l'email d'origine (lu + catégorie anti-doublon).
-            bool needsSave = false;
-            if (markAsRead)
-            {
-                // Marque l'email d'origine comme lu.
-                ComInteropHelper.SetProperty(mailItem, "UnRead", false);
-                needsSave = true;
-            }
-
-            if (tagForwardedCategory)
-            {
-                // Ajoute la catégorie RelaisOutlookTransfere sans dupliquer.
-                string existingCategories = ComInteropHelper.GetStringProperty(mailItem, "Categories");
-                string updatedCategories = ArchiveFolderClassifier.AppendForwardedCategory(existingCategories);
-                ComInteropHelper.SetProperty(mailItem, "Categories", updatedCategories);
-                needsSave = true;
-            }
-
-            // Sauvegarde les modifications sur l'élément Outlook d'origine.
-            if (needsSave)
-            {
-                ComInteropHelper.InvokeMethod(mailItem, "Save");
-            }
+            ApplyPostForwardActionsOnSta(mailItem, markAsRead, tagForwardedCategory);
 
             // Retourne le succès pour ce message.
             return new ForwardEmailItemResult { EntryId = entryId, Ok = true };
@@ -583,9 +779,10 @@ public sealed class WindowsComOutlookGateway : IDisposable
     /// </summary>
     private void HandleNewMailExCollectionOnSta(string entryIdCollection)
     {
-        // Vérifie que l'écoute est toujours active et capture un instantané des règles.
+        // Vérifie que l'écoute est toujours active et capture un instantané des règles et de l'expéditeur.
         IReadOnlyList<string> recipients;
         ForwardingRules rules;
+        SenderRelayConfig senderRelay;
         lock (_listenerLock)
         {
             if (!_isListening)
@@ -594,6 +791,7 @@ public sealed class WindowsComOutlookGateway : IDisposable
             }
             recipients = _activeRecipients;
             rules = _activeRules.Clone();
+            senderRelay = _activeSenderRelay.Clone();
         }
 
         // Découpe la chaîne CSV fournie par Outlook en identifiants individuels.
@@ -608,19 +806,20 @@ public sealed class WindowsComOutlookGateway : IDisposable
                 continue;
             }
 
-            // Inspecte et transfère le nouvel email selon toutes les règles métier.
-            ProcessSingleNewMailOnSta(entryId, recipients, rules);
+            // Inspecte et transfère le nouvel email selon toutes les règles métier et la boîte sélectionnée.
+            ProcessSingleNewMailOnSta(entryId, recipients, rules, senderRelay);
         }
     }
 
     /// <summary>
-    /// Inspecte un nouvel email par EntryID (sur n'importe quelle boîte du profil), vérifie toutes les règles métier
-    /// et exécute le transfert si éligible.
+    /// Inspecte un nouvel email par EntryID (sur n'importe quelle boîte sélectionnée du profil), vérifie toutes les
+    /// règles métier et exécute le transfert selon le compte expéditeur choisi.
     /// </summary>
     private void ProcessSingleNewMailOnSta(
         string entryId,
         IReadOnlyList<string> recipients,
         ForwardingRules rules,
+        SenderRelayConfig senderRelay,
         string? knownStoreId = null,
         string? knownFolderId = null,
         string? knownFolderPath = null)
@@ -668,6 +867,12 @@ public sealed class WindowsComOutlookGateway : IDisposable
                 }
             }
 
+            // Respecte strictement la sélection des boîtes mail sources choisies par l'utilisateur (y compris pour NewMailEx).
+            if (rules.FilterSourceMailboxes && !rules.IsStoreMonitored(resolvedStoreId))
+            {
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(resolvedStoreId))
             {
                 resolvedStoreId = "store-primary-com";
@@ -700,37 +905,94 @@ public sealed class WindowsComOutlookGateway : IDisposable
                 recipients.Count,
                 rules.SkipAlreadyForwarded);
 
-            // Si l'email est éligible, le transfère immédiatement via COM.
-            if (decision.ShouldForward)
+            // Si le message n'est pas éligible, le marque simplement comme ignoré.
+            if (!decision.ShouldForward)
             {
-                // Exécute le transfert réel en transmettant le StoreID exact de la boîte d'origine.
-                ForwardEmailItemResult forwardResult = ForwardSingleItemOnSta(
-                    entryId,
-                    recipients,
-                    rules.MarkAsRead,
-                    rules.SkipAlreadyForwarded,
-                    resolvedStoreId);
+                emailModel.Status = EmailTransferStatus.Skipped;
+                emailModel.ErrorMessage = decision.SkipReason;
+                IncomingMailDetected?.Invoke(this, emailModel);
+                return;
+            }
 
-                // Met à jour le modèle selon le résultat réel du transfert.
-                if (forwardResult.Ok)
+            // Modes réseau externes (OAuth navigateur ou SMTP externe) : extrait sur STA immédiatement puis délègue l'envoi réseau hors STA.
+            bool useOAuthRelay = senderRelay.Mode == SenderRelayMode.OAuthBrowserAccount && _oauthRelayService is not null;
+            bool useSmtpRelay = senderRelay.Mode == SenderRelayMode.ExternalSmtpAccount && _smtpRelayService is not null;
+            if (useOAuthRelay || useSmtpRelay)
+            {
+                ProviderSizeLimit relaySizeLimit = AttachmentDeliveryPlanner.ResolveSizeLimit(senderRelay);
+                ExtractedEmailContent extracted = ExtractMailItemOnSta(
+                    mailItem,
+                    entryId,
+                    resolvedStoreId,
+                    resolvedFolderPath,
+                    rules.IncludeAttachments,
+                    maxSingleAttachmentRawBytes: relaySizeLimit.MaxEncodedBytes);
+
+                _ = Task.Run(async () =>
                 {
-                    emailModel.Status = EmailTransferStatus.Forwarded;
-                    emailModel.Unread = rules.MarkAsRead ? false : emailModel.Unread;
-                    emailModel.ForwardedTo = recipients.ToList();
-                    emailModel.ForwardedAt = DateTimeOffset.UtcNow;
-                    emailModel.TransferOrigin = EmailTransferOrigin.NewMail;
-                }
-                else
-                {
-                    emailModel.Status = EmailTransferStatus.Error;
-                    emailModel.ErrorMessage = forwardResult.Error;
-                }
+                    OperationResult relayRes = useOAuthRelay
+                        ? await _oauthRelayService!
+                            .SendExtractedEmailAsync(extracted, senderRelay, recipients, rules.IncludeAttachments)
+                            .ConfigureAwait(false)
+                        : await _smtpRelayService!
+                            .SendExtractedEmailAsync(extracted, senderRelay, recipients, rules.IncludeAttachments)
+                            .ConfigureAwait(false);
+
+                    if (relayRes.Ok)
+                    {
+                        try
+                        {
+                            await _staDispatcher.InvokeAsync(() =>
+                            {
+                                if (EnsureOutlookConnectedOnSta())
+                                {
+                                    ApplyPostForwardActionsByIdOnSta(entryId, resolvedStoreId, rules.MarkAsRead, rules.SkipAlreadyForwarded);
+                                }
+                            }).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            // N'invalide pas le transfert réussi.
+                        }
+
+                        emailModel.Status = EmailTransferStatus.Forwarded;
+                        emailModel.Unread = rules.MarkAsRead ? false : emailModel.Unread;
+                        emailModel.ForwardedTo = recipients.ToList();
+                        emailModel.ForwardedAt = DateTimeOffset.UtcNow;
+                        emailModel.TransferOrigin = EmailTransferOrigin.NewMail;
+                    }
+                    else
+                    {
+                        emailModel.Status = EmailTransferStatus.Error;
+                        emailModel.ErrorMessage = relayRes.Message;
+                    }
+
+                    IncomingMailDetected?.Invoke(this, emailModel);
+                });
+                return;
+            }
+
+            // Modes Outlook COM (auto ou compte Outlook spécifique) : exécute le transfert sur STA.
+            ForwardEmailItemResult forwardResult = ForwardSingleItemOnSta(
+                entryId,
+                recipients,
+                rules.MarkAsRead,
+                rules.SkipAlreadyForwarded,
+                senderRelay,
+                resolvedStoreId);
+
+            if (forwardResult.Ok)
+            {
+                emailModel.Status = EmailTransferStatus.Forwarded;
+                emailModel.Unread = rules.MarkAsRead ? false : emailModel.Unread;
+                emailModel.ForwardedTo = recipients.ToList();
+                emailModel.ForwardedAt = DateTimeOffset.UtcNow;
+                emailModel.TransferOrigin = EmailTransferOrigin.NewMail;
             }
             else
             {
-                // Enregistre la raison pour laquelle le message a été ignoré.
-                emailModel.Status = EmailTransferStatus.Skipped;
-                emailModel.ErrorMessage = decision.SkipReason;
+                emailModel.Status = EmailTransferStatus.Error;
+                emailModel.ErrorMessage = forwardResult.Error;
             }
 
             // Remonte le message traité vers le coordinateur applicatif.
@@ -758,7 +1020,7 @@ public sealed class WindowsComOutlookGateway : IDisposable
     /// <summary>
     /// Vérification périodique multi-boîtes (watchdog) : garantit que la session MAPI reste connectée même si
     /// Outlook est fermé, synchronise silencieusement Exchange (SendAndReceive) et inspecte la boîte de réception
-    /// de TOUTES les boîtes mail actives du profil (compte principal, comptes secondaires et boîtes partagées).
+    /// des boîtes mail sources sélectionnées par l'utilisateur.
     /// </summary>
     private void TriggerWatchdogInboxCheck()
     {
@@ -777,6 +1039,7 @@ public sealed class WindowsComOutlookGateway : IDisposable
             // Récupère les paramètres courants d'écoute.
             IReadOnlyList<string> recipients;
             ForwardingRules rules;
+            SenderRelayConfig senderRelay;
             lock (_listenerLock)
             {
                 if (!_isListening)
@@ -785,6 +1048,7 @@ public sealed class WindowsComOutlookGateway : IDisposable
                 }
                 recipients = _activeRecipients;
                 rules = _activeRules.Clone();
+                senderRelay = _activeSenderRelay.Clone();
             }
 
             // Vérifie que la session COM Outlook répond toujours ; si l'utilisateur a fermé Outlook,
@@ -810,8 +1074,8 @@ public sealed class WindowsComOutlookGateway : IDisposable
 
             try
             {
-                // Inspecte la boîte de réception de CHAQUE boîte mail active du profil (multi-boîtes + boîtes partagées).
-                ForEachActiveMailboxInboxOnSta((storeId, storeDisplayName, inbox) =>
+                // Inspecte la boîte de réception de chaque boîte source sélectionnée.
+                ForEachActiveMailboxInboxOnSta(rules, (storeId, storeDisplayName, inbox) =>
                 {
                     object? items = null;
                     try
@@ -845,24 +1109,20 @@ public sealed class WindowsComOutlookGateway : IDisposable
                             object? item = null;
                             try
                             {
-                                // Accède à l'élément MAPI (indexation 1-based en COM).
                                 item = ComInteropHelper.InvokeMethod(items, "Item", index);
                                 if (item is null)
                                 {
                                     continue;
                                 }
 
-                                // Lit son EntryID unique.
                                 string entryId = ComInteropHelper.GetStringProperty(item, "EntryID");
-                                // Si cet EntryID n'était pas connu au démarrage de l'écoute, le traite immédiatement.
                                 if (!string.IsNullOrWhiteSpace(entryId) && _seenListenerEntryIds.Add(entryId))
                                 {
-                                    ProcessSingleNewMailOnSta(entryId, recipients, rules, storeId, folderId, folderPath);
+                                    ProcessSingleNewMailOnSta(entryId, recipients, rules, senderRelay, storeId, folderId, folderPath);
                                 }
                             }
                             finally
                             {
-                                // Libère l'élément inspecté.
                                 ComInteropHelper.SafeReleaseComObject(item);
                             }
                         }
@@ -885,10 +1145,10 @@ public sealed class WindowsComOutlookGateway : IDisposable
     }
 
     /// <summary>
-    /// Enregistre les EntryID déjà présents dans la boîte de réception de CHAQUE boîte mail active du profil Outlook.
+    /// Enregistre les EntryID déjà présents dans la boîte de réception de chaque boîte mail sélectionnée.
     /// </summary>
     /// <returns>Le nombre de boîtes mail actives pré-indexées et surveillées.</returns>
-    private int SeedExistingInboxEntryIdsOnSta()
+    private int SeedExistingInboxEntryIdsOnSta(ForwardingRules rules)
     {
         // Réinitialise l'ensemble des identifiants déjà connus.
         _seenListenerEntryIds.Clear();
@@ -896,12 +1156,11 @@ public sealed class WindowsComOutlookGateway : IDisposable
 
         try
         {
-            mailboxCount = ForEachActiveMailboxInboxOnSta((storeId, _, inbox) =>
+            mailboxCount = ForEachActiveMailboxInboxOnSta(rules, (storeId, _, inbox) =>
             {
                 object? items = null;
                 try
                 {
-                    // Récupère la collection Items et trie du plus récent au plus ancien.
                     items = ComInteropHelper.GetProperty(inbox, "Items");
                     if (items is null)
                     {
@@ -917,7 +1176,6 @@ public sealed class WindowsComOutlookGateway : IDisposable
                     bool sortedDescending = TrySortItemsByReceivedDescendingOnSta(items);
                     int maxToSeed = Math.Min(60, totalCount);
 
-                    // Enregistre les 60 EntryID les plus récents de cette boîte pour éviter tout retraitement historique.
                     for (int offset = 0; offset < maxToSeed; offset++)
                     {
                         int index = sortedDescending ? (offset + 1) : (totalCount - offset);
@@ -957,14 +1215,14 @@ public sealed class WindowsComOutlookGateway : IDisposable
             // Ne bloque jamais le démarrage de l'écoute si le pré-remplissage échoue.
         }
 
-        return Math.Max(1, mailboxCount);
+        return rules.FilterSourceMailboxes ? mailboxCount : Math.Max(1, mailboxCount);
     }
 
     /// <summary>
-    /// Parcourt la boîte de réception (olFolderInbox = 6) de toutes les boîtes mail actives du profil MAPI
+    /// Parcourt la boîte de réception (olFolderInbox = 6) de toutes les boîtes mail actives autorisées par <paramref name="rules"/>
     /// (compte principal, comptes secondaires Exchange/IMAP/POP et boîtes partagées), en excluant les archives et .pst.
     /// </summary>
-    private int ForEachActiveMailboxInboxOnSta(Action<string, string, object> onInbox)
+    private int ForEachActiveMailboxInboxOnSta(ForwardingRules? rules, Action<string, string, object> onInbox)
     {
         int processedCount = 0;
         HashSet<string> visitedInboxIds = new(StringComparer.Ordinal);
@@ -992,6 +1250,12 @@ public sealed class WindowsComOutlookGateway : IDisposable
                         // Exclut les magasins d'archives en ligne et les fichiers .pst de l'écoute temps réel.
                         StoreKind kind = ArchiveFolderClassifier.ClassifyStore(displayName, filePath);
                         if (kind is StoreKind.Pst or StoreKind.Archive)
+                        {
+                            continue;
+                        }
+
+                        // Respecte la sélection de boîtes mail sources choisie par l'utilisateur.
+                        if (rules is not null && !rules.IsStoreMonitored(storeId))
                         {
                             continue;
                         }
@@ -1029,8 +1293,8 @@ public sealed class WindowsComOutlookGateway : IDisposable
             ComInteropHelper.SafeReleaseComObject(storesCollection);
         }
 
-        // Repli de sécurité sur GetDefaultFolder(6) global si aucun magasin n'a retourné sa boîte de réception.
-        if (processedCount == 0)
+        // Repli sur GetDefaultFolder(6) uniquement si l'utilisateur n'a pas activé de filtre explicite.
+        if (processedCount == 0 && (rules is null || !rules.FilterSourceMailboxes))
         {
             object? defaultInbox = null;
             try
@@ -1050,6 +1314,595 @@ public sealed class WindowsComOutlookGateway : IDisposable
         }
 
         return processedCount;
+    }
+
+    /// <summary>
+    /// Énumère l'ensemble des comptes d'envoi configurés dans Outlook (Session.Accounts).
+    /// </summary>
+    private List<OutlookAccount> EnumerateAccountsOnSta()
+    {
+        List<OutlookAccount> result = new();
+        HashSet<string> seenEmails = new(StringComparer.OrdinalIgnoreCase);
+        object? accountsCollection = null;
+
+        try
+        {
+            accountsCollection = ComInteropHelper.GetProperty(_mapiNamespace!, "Accounts");
+            if (accountsCollection is IEnumerable enumerableAccounts)
+            {
+                foreach (object? account in enumerableAccounts)
+                {
+                    if (account is null)
+                    {
+                        continue;
+                    }
+
+                    object? deliveryStore = null;
+                    try
+                    {
+                        string smtp = ComInteropHelper.GetStringProperty(account, "SmtpAddress").Trim();
+                        string displayName = ComInteropHelper.GetStringProperty(account, "DisplayName").Trim();
+                        if (string.IsNullOrWhiteSpace(smtp) && EmailAddressValidator.IsValidEmail(displayName))
+                        {
+                            smtp = displayName;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(smtp) || !seenEmails.Add(smtp))
+                        {
+                            continue;
+                        }
+
+                        int rawType = ComInteropHelper.GetIntProperty(account, "AccountType", fallback: 5);
+                        string accountType = rawType switch
+                        {
+                            0 => "Exchange",
+                            1 => "IMAP",
+                            2 => "POP3",
+                            3 => "HTTP",
+                            4 => "EAS",
+                            _ => "Outlook"
+                        };
+
+                        string deliveryStoreId = string.Empty;
+                        try
+                        {
+                            deliveryStore = ComInteropHelper.GetProperty(account, "DeliveryStore");
+                            if (deliveryStore is not null)
+                            {
+                                deliveryStoreId = ComInteropHelper.GetStringProperty(deliveryStore, "StoreID");
+                            }
+                        }
+                        catch
+                        {
+                            // Certains comptes secondaires n'exposent pas DeliveryStore.
+                        }
+
+                        result.Add(new OutlookAccount
+                        {
+                            DisplayName = string.IsNullOrWhiteSpace(displayName) ? smtp : displayName,
+                            SmtpAddress = smtp,
+                            AccountType = accountType,
+                            DeliveryStoreId = deliveryStoreId
+                        });
+                    }
+                    finally
+                    {
+                        ComInteropHelper.SafeReleaseComObject(deliveryStore);
+                        ComInteropHelper.SafeReleaseComObject(account);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore une erreur d'énumération Accounts sans bloquer le scan principal.
+        }
+        finally
+        {
+            ComInteropHelper.SafeReleaseComObject(accountsCollection);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Extrait un email par son EntryID sur le thread STA afin de pouvoir le réexpédier hors COM (SMTP externe).
+    /// </summary>
+    private (ExtractedEmailContent? Extracted, string? Error) TryExtractEmailByIdOnSta(
+        string entryId,
+        string? explicitStoreId,
+        bool includeAttachments,
+        long? maxSingleAttachmentRawBytes = null)
+    {
+        object? mailItem = null;
+        try
+        {
+            mailItem = GetItemFromIdWithStoreOnSta(entryId, explicitStoreId);
+            if (mailItem is null)
+            {
+                return (null, "Message introuvable dans Outlook.");
+            }
+
+            int itemClass = ComInteropHelper.GetIntProperty(mailItem, "Class");
+            if (itemClass != OutlookConstants.StandardMailMessageClass)
+            {
+                return (null, $"Classe non-email ({itemClass}).");
+            }
+
+            string storeId = explicitStoreId ?? (_entryStoreMap.TryGetValue(entryId, out string? cached) ? cached : string.Empty);
+            ExtractedEmailContent extracted = ExtractMailItemOnSta(
+                mailItem,
+                entryId,
+                storeId,
+                string.Empty,
+                includeAttachments,
+                maxSingleAttachmentRawBytes);
+            return (extracted, null);
+        }
+        catch (Exception ex)
+        {
+            return (null, ex.Message);
+        }
+        finally
+        {
+            ComInteropHelper.SafeReleaseComObject(mailItem);
+        }
+    }
+
+    /// <summary>
+    /// Extrait l'intégralité d'un MailItem COM (en-têtes, corps HTML/RTF/texte avec toute la mise en forme,
+    /// pièces jointes et images inline CID). Évite de charger en RAM les pièces jointes dépassant déjà la limite.
+    /// </summary>
+    private static ExtractedEmailContent ExtractMailItemOnSta(
+        object mailItem,
+        string entryId,
+        string storeId,
+        string folderPath,
+        bool includeAttachments,
+        long? maxSingleAttachmentRawBytes = null)
+    {
+        // Lit HTMLBody dès que le format n'est pas explicitement texte brut (couvre HTML = 2, RichText Exchange = 3 et Unspecified = 0)
+        // afin de conserver 100 % des couleurs, gras, italique, polices et tableaux d'origine.
+        int bodyFormat = ComInteropHelper.GetIntProperty(mailItem, "BodyFormat", fallback: 2);
+        string htmlBody = bodyFormat != OlFormatPlain ? ComInteropHelper.GetStringProperty(mailItem, "HTMLBody") : string.Empty;
+        string textBody = ComInteropHelper.GetStringProperty(mailItem, "Body");
+
+        ExtractedEmailContent content = new()
+        {
+            EntryId = entryId,
+            StoreId = storeId,
+            FolderPath = folderPath,
+            Subject = ComInteropHelper.GetStringProperty(mailItem, "Subject"),
+            SenderName = ComInteropHelper.GetStringProperty(mailItem, "SenderName"),
+            SenderEmail = ResolveSenderSmtpAddressOnSta(mailItem),
+            OriginalTo = ComInteropHelper.GetStringProperty(mailItem, "To"),
+            OriginalCc = ComInteropHelper.GetStringProperty(mailItem, "CC"),
+            ReceivedAt = ComInteropHelper.GetDateTimeProperty(mailItem, "ReceivedTime", DateTimeOffset.UtcNow),
+            TextBody = textBody,
+            HtmlBody = htmlBody,
+            IsHtml = !string.IsNullOrWhiteSpace(htmlBody)
+        };
+
+        if (!includeAttachments)
+        {
+            return content;
+        }
+
+        // Extrait les pièces jointes et images inline via un sous-dossier temporaire isolé immédiatement supprimé.
+        object? attachmentsCollection = null;
+        string tempDir = Path.Combine(Path.GetTempPath(), $"RelaisOutlook_Ext_{Guid.NewGuid():N}");
+        try
+        {
+            attachmentsCollection = ComInteropHelper.GetProperty(mailItem, "Attachments");
+            int count = attachmentsCollection is not null ? ComInteropHelper.GetIntProperty(attachmentsCollection, "Count") : 0;
+            if (count <= 0)
+            {
+                return content;
+            }
+
+            Directory.CreateDirectory(tempDir);
+
+            for (int index = 1; index <= count; index++)
+            {
+                object? attachment = null;
+                object? propAccessor = null;
+                try
+                {
+                    attachment = ComInteropHelper.InvokeMethod(attachmentsCollection!, "Item", index);
+                    if (attachment is null)
+                    {
+                        continue;
+                    }
+
+                    // Ne sauvegarde que les pièces jointes fichier/inline standard (olByValue = 1).
+                    int attachType = ComInteropHelper.GetIntProperty(attachment, "Type", fallback: OlAttachByValue);
+                    if (attachType != OlAttachByValue)
+                    {
+                        continue;
+                    }
+
+                    string fileName = ComInteropHelper.GetStringProperty(attachment, "FileName");
+                    if (string.IsNullOrWhiteSpace(fileName))
+                    {
+                        fileName = $"piece_jointe_{index}.bin";
+                    }
+
+                    // Vérifie la présence d'un Content-ID MAPI (image intégrée dans le HTML via cid:...).
+                    string? contentId = null;
+                    try
+                    {
+                        propAccessor = ComInteropHelper.GetProperty(attachment, "PropertyAccessor");
+                        if (propAccessor is not null)
+                        {
+                            string? rawCid = Convert.ToString(ComInteropHelper.InvokeMethod(propAccessor, "GetProperty", PrAttachContentIdSchema));
+                            if (!string.IsNullOrWhiteSpace(rawCid))
+                            {
+                                contentId = rawCid.Trim().Trim('<', '>');
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Pas de Content-ID -> pièce jointe fichier classique.
+                    }
+
+                    // Lit la taille MAPI avant d'écrire sur disque : si la pièce jointe (non inline) dépasse déjà la limite
+                    // encodée du fournisseur (ex. 100 Mo pour Gmail 25 Mo), évite totalement de la charger en RAM.
+                    long mapiSizeBytes = Math.Max(0, ComInteropHelper.GetIntProperty(attachment, "Size", fallback: 0));
+                    bool isInlineCandidate = !string.IsNullOrWhiteSpace(contentId)
+                        && content.IsHtml
+                        && content.HtmlBody.Contains($"cid:{contentId}", StringComparison.OrdinalIgnoreCase);
+
+                    if (!isInlineCandidate
+                        && maxSingleAttachmentRawBytes.HasValue
+                        && mapiSizeBytes > maxSingleAttachmentRawBytes.Value)
+                    {
+                        content.Attachments.Add(new ExtractedAttachment
+                        {
+                            FileName = fileName,
+                            ContentBytes = Array.Empty<byte>(),
+                            SizeBytes = mapiSizeBytes,
+                            SkippedDuringExtractionForSize = true,
+                            ContentId = contentId,
+                            IsInline = false,
+                            ContentType = ExtractedEmailComposer.GuessMimeType(fileName)
+                        });
+                        continue;
+                    }
+
+                    string safeName = SanitizeFileName(fileName);
+                    string tempPath = Path.Combine(tempDir, $"{index}_{safeName}");
+                    ComInteropHelper.InvokeMethod(attachment, "SaveAsFile", tempPath);
+
+                    if (File.Exists(tempPath))
+                    {
+                        byte[] bytes = File.ReadAllBytes(tempPath);
+                        content.Attachments.Add(new ExtractedAttachment
+                        {
+                            FileName = fileName,
+                            ContentBytes = bytes,
+                            SizeBytes = bytes.Length,
+                            SkippedDuringExtractionForSize = false,
+                            ContentId = contentId,
+                            IsInline = isInlineCandidate,
+                            ContentType = ExtractedEmailComposer.GuessMimeType(fileName)
+                        });
+                    }
+                }
+                catch
+                {
+                    // Ignore une pièce jointe protégée ou OLE non exportable sans bloquer le reste de l'email.
+                }
+                finally
+                {
+                    ComInteropHelper.SafeReleaseComObject(propAccessor);
+                    ComInteropHelper.SafeReleaseComObject(attachment);
+                }
+            }
+        }
+        finally
+        {
+            ComInteropHelper.SafeReleaseComObject(attachmentsCollection);
+            TryDeleteDirectoryQuietly(tempDir);
+        }
+
+        return content;
+    }
+
+    /// <summary>
+    /// Vérifie rapidement via MAPI Attachment.Size si la somme encodée estimée des pièces jointes dépasse la limite sûre
+    /// (déclenche alors le planificateur intelligent même en mode Automatique).
+    /// </summary>
+    private static bool ShouldUseSmartAttachmentPlanningOnSta(object mailItem, long maxEncodedBytes)
+    {
+        object? attachmentsCollection = null;
+        try
+        {
+            attachmentsCollection = ComInteropHelper.GetProperty(mailItem, "Attachments");
+            int count = attachmentsCollection is not null ? ComInteropHelper.GetIntProperty(attachmentsCollection, "Count") : 0;
+            if (count <= 0)
+            {
+                return false;
+            }
+
+            long estimatedTotalEncoded = 0;
+            for (int i = 1; i <= count; i++)
+            {
+                object? att = null;
+                try
+                {
+                    att = ComInteropHelper.InvokeMethod(attachmentsCollection!, "Item", i);
+                    if (att is null || ComInteropHelper.GetIntProperty(att, "Type", fallback: OlAttachByValue) != OlAttachByValue)
+                    {
+                        continue;
+                    }
+
+                    long size = Math.Max(0, ComInteropHelper.GetIntProperty(att, "Size", fallback: 0));
+                    estimatedTotalEncoded += AttachmentDeliveryPlanner.EstimateEncodedAttachmentBytes(size);
+                    if (estimatedTotalEncoded > maxEncodedBytes)
+                    {
+                        return true;
+                    }
+                }
+                finally
+                {
+                    ComInteropHelper.SafeReleaseComObject(att);
+                }
+            }
+
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            ComInteropHelper.SafeReleaseComObject(attachmentsCollection);
+        }
+    }
+
+    /// <summary>
+    /// Reconstruit un email extrait dans un ou plusieurs nouveaux MailItem Outlook (avec gestion intelligente des pièces jointes
+    /// trop lourdes et fractionnement [1/N]..[N/N]) puis les expédie via le compte Outlook choisi (ou le compte par défaut).
+    /// </summary>
+    private void SendExtractedViaOutlookAccountOnSta(
+        ExtractedEmailContent extracted,
+        string? targetAccountEmail,
+        IReadOnlyList<string> recipients,
+        ProviderSizeLimit? sizeLimit = null)
+    {
+        ProviderSizeLimit effectiveLimit = sizeLimit ?? new ProviderSizeLimit(24L * 1024L * 1024L, 25, "Outlook");
+        IReadOnlyList<PlannedEmailDelivery> plan = AttachmentDeliveryPlanner.PlanDelivery(extracted, effectiveLimit, includeAttachments: true);
+
+        foreach (PlannedEmailDelivery part in plan)
+        {
+            SendSingleExtractedPartViaOutlookOnSta(part, targetAccountEmail, recipients);
+        }
+
+        if (IsOutlookRunningHeadlessOnSta())
+        {
+            TriggerSilentSendAndReceiveOnSta(forceImmediate: true);
+        }
+    }
+
+    private void SendSingleExtractedPartViaOutlookOnSta(
+        PlannedEmailDelivery part,
+        string? targetAccountEmail,
+        IReadOnlyList<string> recipients)
+    {
+        object? newMail = null;
+        object? matchedAccount = null;
+        object? accountsCollection = null;
+        object? newRecipients = null;
+        object? newAttachments = null;
+        string tempDir = Path.Combine(Path.GetTempPath(), $"RelaisOutlook_Send_{Guid.NewGuid():N}");
+
+        try
+        {
+            ExtractedEmailContent extracted = part.EmailPart;
+
+            // Crée un nouveau MailItem indépendant de la boîte source (évite les blocages cross-store de Forward()).
+            newMail = ComInteropHelper.InvokeMethod(_outlookApp!, "CreateItem", OlMailItem);
+            if (newMail is null)
+            {
+                throw new InvalidOperationException("Impossible de créer un nouveau message dans Outlook.");
+            }
+
+            // Recherche le compte Outlook correspondant dans Session.Accounts si une adresse cible est imposée.
+            if (!string.IsNullOrWhiteSpace(targetAccountEmail))
+            {
+                accountsCollection = ComInteropHelper.GetProperty(_mapiNamespace!, "Accounts");
+                if (accountsCollection is IEnumerable enumerableAccounts)
+                {
+                    foreach (object? candidate in enumerableAccounts)
+                    {
+                        if (candidate is null)
+                        {
+                            continue;
+                        }
+
+                        string smtp = ComInteropHelper.GetStringProperty(candidate, "SmtpAddress").Trim();
+                        string display = ComInteropHelper.GetStringProperty(candidate, "DisplayName").Trim();
+                        if (string.Equals(smtp, targetAccountEmail, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(display, targetAccountEmail, StringComparison.OrdinalIgnoreCase))
+                        {
+                            matchedAccount = candidate;
+                            break;
+                        }
+
+                        ComInteropHelper.SafeReleaseComObject(candidate);
+                    }
+                }
+
+                if (matchedAccount is not null)
+                {
+                    ComInteropHelper.SetProperty(newMail, "SendUsingAccount", matchedAccount);
+                }
+                else
+                {
+                    // Adresse Exchange saisie manuellement (boîte partagée / alias avec droit Envoyer en tant que ou de la part de).
+                    ComInteropHelper.SetProperty(newMail, "SentOnBehalfOfName", targetAccountEmail);
+                }
+            }
+
+            // Remplit l'objet (éventuellement numéroté [1/N]..[N/N]) et le corps HTML/texte préservant 100 % de la mise en forme.
+            ComInteropHelper.SetProperty(newMail, "Subject", part.Subject);
+            if (extracted.IsHtml)
+            {
+                ComInteropHelper.SetProperty(newMail, "HTMLBody", ExtractedEmailComposer.BuildForwardedHtmlBody(extracted, part.Annotation));
+            }
+            else
+            {
+                ComInteropHelper.SetProperty(newMail, "Body", ExtractedEmailComposer.BuildForwardedPlainTextBody(extracted, part.Annotation));
+            }
+
+            // Ajoute tous les destinataires de redirection.
+            newRecipients = ComInteropHelper.GetProperty(newMail, "Recipients");
+            if (newRecipients is not null)
+            {
+                foreach (string target in recipients)
+                {
+                    object? added = ComInteropHelper.InvokeMethod(newRecipients, "Add", target);
+                    ComInteropHelper.SafeReleaseComObject(added);
+                }
+                _ = ComInteropHelper.InvokeMethod(newRecipients, "ResolveAll");
+            }
+
+            // Réattache les pièces jointes affectées à cette partie et restaure les Content-ID pour les images intégrées HTML.
+            if (extracted.Attachments.Count > 0)
+            {
+                Directory.CreateDirectory(tempDir);
+                newAttachments = ComInteropHelper.GetProperty(newMail, "Attachments");
+                if (newAttachments is not null)
+                {
+                    for (int i = 0; i < extracted.Attachments.Count; i++)
+                    {
+                        ExtractedAttachment att = extracted.Attachments[i];
+                        if (att.ContentBytes.Length == 0)
+                        {
+                            continue;
+                        }
+
+                        string tempPath = Path.Combine(tempDir, $"{i}_{SanitizeFileName(att.FileName)}");
+                        File.WriteAllBytes(tempPath, att.ContentBytes);
+
+                        object? addedAtt = null;
+                        object? attPropAccessor = null;
+                        try
+                        {
+                            addedAtt = ComInteropHelper.InvokeMethod(newAttachments, "Add", tempPath, OlAttachByValue, Type.Missing, att.FileName);
+                            if (addedAtt is not null && att.IsInline && !string.IsNullOrWhiteSpace(att.ContentId))
+                            {
+                                attPropAccessor = ComInteropHelper.GetProperty(addedAtt, "PropertyAccessor");
+                                if (attPropAccessor is not null)
+                                {
+                                    _ = ComInteropHelper.InvokeMethod(attPropAccessor, "SetProperty", PrAttachContentIdSchema, att.ContentId);
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            ComInteropHelper.SafeReleaseComObject(attPropAccessor);
+                            ComInteropHelper.SafeReleaseComObject(addedAtt);
+                        }
+                    }
+                }
+            }
+
+            // Expédie le nouveau message depuis le compte désigné.
+            ComInteropHelper.InvokeMethod(newMail, "Send");
+        }
+        finally
+        {
+            ComInteropHelper.SafeReleaseComObject(newAttachments);
+            ComInteropHelper.SafeReleaseComObject(newRecipients);
+            ComInteropHelper.SafeReleaseComObject(matchedAccount);
+            ComInteropHelper.SafeReleaseComObject(accountsCollection);
+            ComInteropHelper.SafeReleaseComObject(newMail);
+            TryDeleteDirectoryQuietly(tempDir);
+        }
+    }
+
+    /// <summary>
+    /// Applique le marquage comme lu et la catégorie anti-doublon sur un MailItem COM déjà ouvert.
+    /// </summary>
+    private static void ApplyPostForwardActionsOnSta(object mailItem, bool markAsRead, bool tagForwardedCategory)
+    {
+        bool needsSave = false;
+        if (markAsRead)
+        {
+            ComInteropHelper.SetProperty(mailItem, "UnRead", false);
+            needsSave = true;
+        }
+
+        if (tagForwardedCategory)
+        {
+            string existingCategories = ComInteropHelper.GetStringProperty(mailItem, "Categories");
+            string updatedCategories = ArchiveFolderClassifier.AppendForwardedCategory(existingCategories);
+            ComInteropHelper.SetProperty(mailItem, "Categories", updatedCategories);
+            needsSave = true;
+        }
+
+        if (needsSave)
+        {
+            ComInteropHelper.InvokeMethod(mailItem, "Save");
+        }
+    }
+
+    /// <summary>
+    /// Rouvre un MailItem par EntryID/StoreID sur STA pour appliquer lu + catégorie après un envoi SMTP externe réussi.
+    /// </summary>
+    private void ApplyPostForwardActionsByIdOnSta(string entryId, string? storeId, bool markAsRead, bool tagForwardedCategory)
+    {
+        if (!markAsRead && !tagForwardedCategory)
+        {
+            return;
+        }
+
+        object? mailItem = null;
+        try
+        {
+            mailItem = GetItemFromIdWithStoreOnSta(entryId, storeId);
+            if (mailItem is not null)
+            {
+                ApplyPostForwardActionsOnSta(mailItem, markAsRead, tagForwardedCategory);
+            }
+        }
+        finally
+        {
+            ComInteropHelper.SafeReleaseComObject(mailItem);
+        }
+    }
+
+    private static string SanitizeFileName(string fileName)
+    {
+        char[] invalid = Path.GetInvalidFileNameChars();
+        char[] buffer = fileName.ToCharArray();
+        for (int i = 0; i < buffer.Length; i++)
+        {
+            if (Array.IndexOf(invalid, buffer[i]) >= 0)
+            {
+                buffer[i] = '_';
+            }
+        }
+        string clean = new(buffer);
+        return string.IsNullOrWhiteSpace(clean) ? "attachment.bin" : clean;
+    }
+
+    private static void TryDeleteDirectoryQuietly(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch
+        {
+            // Ignore un verrou temporaire Windows.
+        }
     }
 
     /// <summary>
@@ -1855,6 +2708,11 @@ public sealed class WindowsComOutlookGateway : IDisposable
         lock (_listenerLock)
         {
             _isListening = false;
+        }
+
+        if (_oauthRelayService is not null)
+        {
+            _oauthRelayService.TokensRefreshed -= OnOAuthTokensRefreshed;
         }
 
         _watchdogTimer?.Dispose();

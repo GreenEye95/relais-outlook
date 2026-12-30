@@ -116,25 +116,27 @@ public sealed class RecentTransfersViewModel : ObservableObject
     {
         get
         {
-            int count = FilteredTransfers.Count;
-            string plural = count > 1 ? "s" : string.Empty;
+            int forwardedCount = _coordinator.Emails.Count(static e => e.Status == EmailTransferStatus.Forwarded);
+            int errorCount = _coordinator.Emails.Count(static e => e.Status == EmailTransferStatus.Error);
+            string plural = forwardedCount > 1 ? "s" : string.Empty;
+            string errorPart = errorCount > 0 ? $"  ·  {errorCount} en erreur (survolez pour voir la cause)" : string.Empty;
             string listenText = _coordinator.IsListening ? "Écoute NewMailEx active" : "Écoute en veille";
             string startupText = _coordinator.Configuration.Rules.LaunchAtStartup ? "Activé" : "Désactivé";
-            return $"{count} message{plural} transféré{plural}  ·  {listenText}  ·  Démarrage Windows : {startupText}";
+            return $"{forwardedCount} message{plural} transféré{plural}{errorPart}  ·  {listenText}  ·  Démarrage Windows : {startupText}";
         }
     }
 
     /// <summary>
-    /// Recalcule la liste filtrée et triée des transferts récents depuis l'état du coordinateur.
+    /// Recalcule la liste filtrée et triée des transferts récents (succès et erreurs) depuis l'état du coordinateur.
     /// </summary>
     public void Refresh()
     {
         // Normalise le terme de recherche.
         string query = _searchQuery.Trim().ToLowerInvariant();
 
-        // Filtre les emails transférés selon l'origine et la recherche libre, puis trie du plus récent au plus ancien.
+        // Inclut les emails transférés ainsi que les tentatives en erreur afin d'exposer leur diagnostic au survol.
         List<OutlookEmail> matching = _coordinator.Emails
-            .Where(static e => e.Status == EmailTransferStatus.Forwarded)
+            .Where(static e => e.Status is EmailTransferStatus.Forwarded or EmailTransferStatus.Error)
             .Where(email => MatchesOriginFilter(email, _originFilter))
             .Where(email => MatchesSearch(email, query))
             .OrderByDescending(static e => e.ForwardedAt ?? e.ReceivedAt)
@@ -162,6 +164,7 @@ public sealed class RecentTransfersViewModel : ObservableObject
     {
         return filter switch
         {
+            "error" => email.Status == EmailTransferStatus.Error,
             "new_mail" => email.TransferOrigin == EmailTransferOrigin.NewMail || (email.TransferOrigin is null && !email.IsArchive),
             "archive" => email.TransferOrigin == EmailTransferOrigin.Archive || (email.IsArchive && !email.IsPst),
             "pst" => email.TransferOrigin == EmailTransferOrigin.Pst || email.IsPst,
@@ -170,7 +173,7 @@ public sealed class RecentTransfersViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Vérifie si un email correspond au texte de recherche saisi.
+    /// Vérifie si un email correspond au texte de recherche saisi (inclut la cause d'erreur).
     /// </summary>
     private static bool MatchesSearch(OutlookEmail email, string lowerQuery)
     {
@@ -179,8 +182,8 @@ public sealed class RecentTransfersViewModel : ObservableObject
             return true;
         }
 
-        // Concatène les champs consultables et teste la présence de la requête.
-        string haystack = $"{email.SenderName} {email.SenderEmail} {email.Subject} {email.FolderPath} {string.Join(' ', email.ForwardedTo)}".ToLowerInvariant();
+        // Concatène les champs consultables (y compris le message d'erreur éventuel) et teste la présence de la requête.
+        string haystack = $"{email.SenderName} {email.SenderEmail} {email.Subject} {email.FolderPath} {email.ErrorMessage} {string.Join(' ', email.ForwardedTo)}".ToLowerInvariant();
         return haystack.Contains(lowerQuery, StringComparison.Ordinal);
     }
 }

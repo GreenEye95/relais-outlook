@@ -762,8 +762,8 @@ public sealed class DocumentationViewModel : ObservableObject
                 new DocumentationStep
                 {
                     Number = 1,
-                    Title = "Rechercher et filtrer par origine",
-                    Description = "La zone de recherche filtre instantanément par objet, nom/adresse de l'expéditeur, destinataire ou dossier MAPI. Les 4 onglets d'origine isolent :\n• Tous : l'ensemble de l'historique.\n• Réceptions auto : emails transférés automatiquement à l'arrivée (NewMailEx / veille).\n• Archives : emails issus d'un dossier ou magasin d'archives en ligne.\n• Fichiers .pst : emails transférés depuis un ancien fichier .pst monté."
+                    Title = "Rechercher et filtrer par origine (dont les erreurs)",
+                    Description = "La zone de recherche filtre instantanément par objet, nom/adresse de l'expéditeur, destinataire ou dossier MAPI. Les 5 onglets isolent :\n• Tous : l'ensemble de l'historique.\n• Réceptions auto : emails transférés automatiquement à l'arrivée (NewMailEx / veille).\n• Archives : emails issus d'un dossier ou magasin d'archives en ligne.\n• Fichiers .pst : emails transférés depuis un ancien fichier .pst monté.\n• Erreurs : tous les transferts échoués (survolez le badge rouge « Erreur » avec la souris pour lire la cause exacte)."
                 },
                 new DocumentationStep
                 {
@@ -782,6 +782,65 @@ public sealed class DocumentationViewModel : ObservableObject
                     Number = 4,
                     Title = "Conservation de l'historique entre redémarrages",
                     Description = "Les 250 transferts les plus récents sont sauvegardés automatiquement dans %LOCALAPPDATA%\\RelaisOutlook\\config.json afin de rester visibles même après un redémarrage du PC."
+                }
+            }
+        });
+
+        config.Topics.Add(new DocumentationTopic
+        {
+            Id = "config-source-and-sender",
+            CategoryTitle = config.Title,
+            Title = "Choisir les boîtes sources & le compte expéditeur",
+            Badge = "Nouveau",
+            Summary = "Activez le transfert uniquement sur les boîtes mail de votre choix et désignez quel email (compte Outlook ou SMTP externe) extrait et expédie vos messages.",
+            TargetSection = NavigationSection.Recipients,
+            TargetSectionLabel = "Configurer boîtes & expéditeur",
+            Steps = new[]
+            {
+                new DocumentationStep
+                {
+                    Number = 1,
+                    Title = "Choisir sur quelles boîtes détectées activer le transfert",
+                    Description = "Après la détection automatique de vos boîtes Outlook (compte principal, comptes secondaires et boîtes partagées), cochez ou décochez « Activer le transfert » pour chaque boîte dans « Redirections & Règles » ou directement dans « Boîtes Outlook ». Le changement s'applique immédiatement, même si l'écoute est déjà en cours."
+                },
+                new DocumentationStep
+                {
+                    Number = 2,
+                    Title = "Mode 1 : Automatique (boîte d'origine)",
+                    Description = "Par défaut, la boîte qui reçoit l'email le transfère elle-même nativement via Outlook."
+                },
+                new DocumentationStep
+                {
+                    Number = 3,
+                    Title = "Mode 2 (Recommandé 2FA, permanent) : Compte connecté dans Outlook",
+                    Description = "Pour utiliser Gmail, Hotmail, Outlook.com, Yahoo ou un compte Exchange avec double authentification (2FA) sans aucune configuration technique ni expiration : ajoutez le compte une seule fois dans Outlook Classic (Fichier → Ajouter un compte), cliquez sur « Actualiser les comptes » dans Relais Outlook, puis sélectionnez-le. Relais Outlook extrait intégralement chaque email reçu (HTML/texte, images CID et pièces jointes) et l'envoie via ce compte indéfiniment."
+                },
+                new DocumentationStep
+                {
+                    Number = 4,
+                    Title = "Mode 3 (Permanent, sans ajouter le compte à Outlook) : Connexion directe auto-configurée",
+                    Description = "Saisissez simplement votre adresse email et votre mot de passe : Relais Outlook détecte automatiquement le serveur SMTP, le port et TLS pour Gmail, Yahoo, iCloud, OVH, Orange, Free, SFR, La Poste, GMX, Zoho et Fastmail. Pour Gmail/Yahoo/iCloud avec 2FA, un bouton ouvre en 1 clic la page officielle du « Code d'accès (Mot de passe d'application) » de 16 lettres (permanent, ne se déconnecte jamais, zéro console Cloud, espaces nettoyés automatiquement)."
+                },
+                new DocumentationStep
+                {
+                    Number = 5,
+                    Title = "Mode 4 (Avancé / Entreprise) : Connexion navigateur OAuth 2.0",
+                    Description = "Permet à un administrateur ou éditeur de déployer une connexion navigateur 1-clic Microsoft Entra ID (Microsoft Graph API, jeton glissant permanent) en plaçant un fichier oauth-defaults.json à côté de RelaisOutlook.exe."
+                }
+            },
+            Callouts = new[]
+            {
+                new DocumentationCallout
+                {
+                    Kind = "Tip",
+                    Title = "Pourquoi privilégier le compte Outlook ou le Code d'accès (16 lettres) pour Gmail ?",
+                    Body = "Sur Gmail, un compte ajouté dans Outlook Classic ou un Mot de passe d'application (16 lettres sur myaccount.google.com/apppasswords) reste connecté indéfiniment sans jamais se déconnecter et sans toucher à Google Cloud Console."
+                },
+                new DocumentationCallout
+                {
+                    Kind = "Info",
+                    Title = "Gestion intelligente des pièces jointes volumineuses & conservation de la mise en forme",
+                    Body = "• Pièce jointe individuellement trop lourde (ex. 100 Mo sur Gmail 25 Mo) : tout l'email est transféré avec sa mise en forme d'origine (couleurs, gras, italique, tableaux, images) et une note Relais Outlook indique le nom, le type (PDF, Word, PowerPoint…) et la taille du fichier non livré.\n• Plusieurs pièces jointes dont la somme dépasse la limite : envoi automatique fractionné avec compteur ([1/N], [2/N]…) en regroupant le maximum de pièces jointes par email."
                 }
             }
         });

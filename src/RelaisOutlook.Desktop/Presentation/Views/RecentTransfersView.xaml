@@ -30,6 +30,8 @@
               <Button Content="Archives" Command="{Binding SetOriginFilterCommand}" CommandParameter="archive"
                       Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" />
               <Button Content="Fichiers .pst" Command="{Binding SetOriginFilterCommand}" CommandParameter="pst"
+                      Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" />
+              <Button Content="Erreurs" Command="{Binding SetOriginFilterCommand}" CommandParameter="error"
                       Style="{StaticResource SecondaryButtonStyle}" />
             </StackPanel>
           </Grid>
@@ -45,21 +47,35 @@
                      Style="{StaticResource MutedTextStyle}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460" Margin="0,6,0,0" />
         </StackPanel>
 
-        <!-- Liste des emails transférés avec détail dépliable -->
+        <!-- Liste des emails transférés et tentatives en erreur avec info-bulle au survol -->
         <ItemsControl ItemsSource="{Binding FilteredTransfers}"
                       Visibility="{Binding IsEmpty, Converter={StaticResource InvBoolToVis}}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <Border Padding="14,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+              <Border Padding="14,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                      ToolTip="{Binding ErrorHoverTooltip}"
+                      ToolTipService.InitialShowDelay="150"
+                      ToolTipService.ShowDuration="20000">
+                <Border.Style>
+                  <Style TargetType="Border">
+                    <Setter Property="Background" Value="Transparent" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsError}" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource DangerSoftBrush}" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Border.Style>
                 <StackPanel>
                   <Grid>
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="34" />
-                      <ColumnDefinition Width="125" />
+                      <ColumnDefinition Width="120" />
                       <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="165" />
-                      <ColumnDefinition Width="190" />
-                      <ColumnDefinition Width="95" />
+                      <ColumnDefinition Width="105" />
+                      <ColumnDefinition Width="145" />
+                      <ColumnDefinition Width="170" />
+                      <ColumnDefinition Width="100" />
                     </Grid.ColumnDefinitions>
 
                     <!-- Bouton déplier / replier les détails -->
@@ -70,7 +86,7 @@
                             Style="{StaticResource GhostAccentButtonStyle}"
                             VerticalAlignment="Top" />
 
-                    <!-- Horodatage du transfert -->
+                    <!-- Horodatage du transfert / tentative -->
                     <TextBlock Grid.Column="1"
                                Text="{Binding ForwardedAtDisplay}"
                                FontFamily="Consolas" FontSize="11.5"
@@ -85,34 +101,66 @@
                           <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="{Binding Subject}" FontWeight="SemiBold" FontSize="13.5"
-                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Subject}" />
+                                   TextTrimming="CharacterEllipsis" />
                         <TextBlock Grid.Column="1" Text=" 📎" Visibility="{Binding HasAttachments, Converter={StaticResource BoolToVis}}"
                                    Foreground="{DynamicResource TextMutedBrush}" />
                       </Grid>
                       <TextBlock Text="{Binding SenderDisplayLine}"
-                                 ToolTip="{Binding SenderDisplayLine}"
                                  TextTrimming="CharacterEllipsis"
                                  FontSize="11.5"
                                  Foreground="{DynamicResource TextMutedBrush}"
                                  Margin="0,2,0,0" />
                     </StackPanel>
 
+                    <!-- Badge Statut (info-bulle explicative au survol en cas d'erreur) -->
+                    <Border Grid.Column="3"
+                            CornerRadius="4"
+                            Padding="8,3"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            ToolTip="{Binding ErrorHoverTooltip}"
+                            ToolTipService.InitialShowDelay="120"
+                            ToolTipService.ShowDuration="20000">
+                      <Border.Style>
+                        <Style TargetType="Border">
+                          <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsError}" Value="True">
+                              <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Border.Style>
+                      <TextBlock Text="{Binding TransferStatusDisplay}" FontSize="11.5" FontWeight="SemiBold">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsError}" Value="True">
+                                <Setter Property="Foreground" Value="White" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
+                    </Border>
+
                     <!-- Origine du transfert -->
-                    <TextBlock Grid.Column="3"
+                    <TextBlock Grid.Column="4"
                                Text="{Binding EffectiveOrigin, Converter={StaticResource OriginToFr}}"
                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
-                               VerticalAlignment="Center" />
+                               VerticalAlignment="Center" Margin="6,0,6,0" />
 
                     <!-- Destinataires -->
-                    <TextBlock Grid.Column="4"
+                    <TextBlock Grid.Column="5"
                                Text="{Binding RecipientsDisplay}"
                                FontFamily="Consolas" FontSize="11.5" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                VerticalAlignment="Center" Margin="0,0,8,0" />
 
-                    <!-- Action Renvoyer -->
-                    <Button Grid.Column="5"
-                            Content="↻ Renvoyer"
+                    <!-- Action Renvoyer / Réessayer -->
+                    <Button Grid.Column="6"
+                            Content="{Binding ReforwardActionLabel}"
                             Command="{Binding DataContext.ReforwardEmailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                             CommandParameter="{Binding EntryId}"
                             Style="{StaticResource GhostAccentButtonStyle}"
@@ -126,6 +174,22 @@
                           Background="{DynamicResource SurfaceSubtleBrush}"
                           Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
                     <StackPanel>
+                      <!-- Encadré rouge détaillant la cause exacte de l'erreur si échec -->
+                      <Border Background="{DynamicResource DangerSoftBrush}"
+                              BorderBrush="{DynamicResource DangerBrush}"
+                              BorderThickness="3,1,1,1"
+                              CornerRadius="5"
+                              Padding="10,8"
+                              Margin="0,0,0,8"
+                              Visibility="{Binding IsError, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                          <TextBlock Text="Cause de l'erreur de transfert :" FontSize="11.5" FontWeight="SemiBold"
+                                     Foreground="{DynamicResource DangerBrush}" />
+                          <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" FontSize="12"
+                                     Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,3,0,0" />
+                        </StackPanel>
+                      </Border>
+
                       <TextBlock Text="{Binding Preview}" TextWrapping="Wrap" FontSize="12.5" Margin="0,0,0,8" />
                       <WrapPanel>
                         <TextBlock FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,16,0">

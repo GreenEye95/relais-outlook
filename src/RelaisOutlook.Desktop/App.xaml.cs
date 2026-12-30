@@ -11,8 +11,10 @@ using RelaisOutlook.Desktop.Presentation.Views;
 using RelaisOutlook.Domain.Constants;
 // Importation des implémentations concrètes de la couche Infrastructure (Composition Root).
 using RelaisOutlook.Infrastructure.Export;
+using RelaisOutlook.Infrastructure.Network;
 using RelaisOutlook.Infrastructure.Outlook;
 using RelaisOutlook.Infrastructure.Persistence;
+using RelaisOutlook.Infrastructure.Security;
 using RelaisOutlook.Infrastructure.Startup;
 
 // Déclaration de l'espace de noms racine de l'application Desktop.
@@ -30,6 +32,7 @@ public partial class App : System.Windows.Application
 
     // Références conservées jusqu'à l'arrêt propre de l'application.
     private RelaisOutlookCoordinator? _coordinator;
+    private OAuthBrowserMailRelayService? _oauthRelayService;
     private MainViewModel? _mainViewModel;
     private SystemTrayController? _trayController;
     private MainWindow? _mainWindow;
@@ -63,12 +66,21 @@ public partial class App : System.Windows.Application
         // 1. Assemble manuellement la couche Infrastructure (zéro conteneur DI externe).
         IConfigurationStore configurationStore = new JsonFileConfigurationStore();
         IStartupRegistrationService startupService = new WindowsUserStartupService();
-        IOutlookGateway outlookGateway = new AdaptiveOutlookGateway();
+        ISecretProtector secretProtector = new WindowsDpapiSecretProtector();
+        ISmtpRelayService smtpRelayService = new SmtpEmailRelayService(secretProtector);
+        _oauthRelayService = new OAuthBrowserMailRelayService(secretProtector);
+        IOutlookGateway outlookGateway = new AdaptiveOutlookGateway(smtpRelayService, _oauthRelayService);
         IScriptExportService exportService = new PowerShellAndZipExportService();
 
         // 2. Assemble la couche Application.
         RecipientManagementService recipientService = new(configurationStore, startupService);
-        _coordinator = new RelaisOutlookCoordinator(outlookGateway, configurationStore, recipientService);
+        _coordinator = new RelaisOutlookCoordinator(
+            outlookGateway,
+            configurationStore,
+            recipientService,
+            smtpRelayService,
+            secretProtector,
+            _oauthRelayService);
 
         // 3. Initialise l'icône native de la zone de notification Windows (System Tray).
         _trayController = new SystemTrayController();
@@ -192,6 +204,7 @@ public partial class App : System.Windows.Application
         // Libère les ressources gérées et COM dans l'ordre inverse d'initialisation.
         _mainViewModel?.Dispose();
         _coordinator?.Dispose();
+        _oauthRelayService?.Dispose();
         _trayController?.Dispose();
         _singleInstanceMutex?.Dispose();
 

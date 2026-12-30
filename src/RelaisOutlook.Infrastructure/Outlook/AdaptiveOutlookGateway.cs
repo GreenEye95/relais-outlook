@@ -52,7 +52,9 @@ public sealed class AdaptiveOutlookGateway : IOutlookGateway
     /// <summary>
     /// Initialise la passerelle en instanciant le pont COM uniquement sous Windows.
     /// </summary>
-    public AdaptiveOutlookGateway()
+    public AdaptiveOutlookGateway(
+        ISmtpRelayService? smtpRelayService = null,
+        IOAuthBrowserRelayService? oauthRelayService = null)
     {
         // Initialise l'environnement à l'état déconnecté avant la détection asynchrone.
         _currentEnvironment = BuildDisconnectedEnvironment();
@@ -60,8 +62,8 @@ public sealed class AdaptiveOutlookGateway : IOutlookGateway
         // Instancie la passerelle COM C# native uniquement lorsque l'application tourne sur Windows.
         if (OperatingSystem.IsWindows())
         {
-            // Crée le moteur COM STA natif.
-            _windowsComGateway = new WindowsComOutlookGateway();
+            // Crée le moteur COM STA natif avec support optionnel des relais SMTP externe et OAuth navigateur.
+            _windowsComGateway = new WindowsComOutlookGateway(smtpRelayService, oauthRelayService);
             // Relaie les emails temps réel vers les abonnés de la passerelle.
             _windowsComGateway.IncomingMailDetected += (sender, mail) => IncomingMailDetected?.Invoke(this, mail);
             // Relaie les journaux techniques.
@@ -120,6 +122,21 @@ public sealed class AdaptiveOutlookGateway : IOutlookGateway
         // Aucune liaison Outlook réelle détectée : reste explicitement en état déconnecté.
         _currentEnvironment = BuildDisconnectedEnvironment(effectiveUrl);
         return _currentEnvironment;
+    }
+
+    /// <summary>
+    /// Liste les comptes d'envoi configurés dans le profil Outlook local.
+    /// </summary>
+    public async Task<IReadOnlyList<OutlookAccount>> GetAccountsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_currentEnvironment.Mode == ConnectionMode.NativeWindowsCom
+            && OperatingSystem.IsWindows()
+            && _windowsComGateway is not null)
+        {
+            return await _windowsComGateway.GetAccountsAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return Array.Empty<OutlookAccount>();
     }
 
     /// <summary>
@@ -241,6 +258,7 @@ public sealed class AdaptiveOutlookGateway : IOutlookGateway
     public async Task<OperationResult> StartListenerAsync(
         IReadOnlyList<string> recipients,
         ForwardingRules rules,
+        SenderRelayConfig? senderRelay = null,
         CancellationToken cancellationToken = default)
     {
         // Mode COM natif Windows.
@@ -248,7 +266,7 @@ public sealed class AdaptiveOutlookGateway : IOutlookGateway
             && OperatingSystem.IsWindows()
             && _windowsComGateway is not null)
         {
-            return await _windowsComGateway.StartListenerAsync(recipients, rules, cancellationToken).ConfigureAwait(false);
+            return await _windowsComGateway.StartListenerAsync(recipients, rules, senderRelay, cancellationToken).ConfigureAwait(false);
         }
 
         // Mode agent HTTP local.
@@ -302,6 +320,7 @@ public sealed class AdaptiveOutlookGateway : IOutlookGateway
         IReadOnlyList<string> recipients,
         bool markAsRead,
         bool tagForwardedCategory = true,
+        SenderRelayConfig? senderRelay = null,
         CancellationToken cancellationToken = default)
     {
         // Mode COM natif Windows.
@@ -310,7 +329,7 @@ public sealed class AdaptiveOutlookGateway : IOutlookGateway
             && _windowsComGateway is not null)
         {
             return await _windowsComGateway
-                .ForwardEmailsAsync(entryIds, recipients, markAsRead, tagForwardedCategory, cancellationToken)
+                .ForwardEmailsAsync(entryIds, recipients, markAsRead, tagForwardedCategory, senderRelay, cancellationToken)
                 .ConfigureAwait(false);
         }
 

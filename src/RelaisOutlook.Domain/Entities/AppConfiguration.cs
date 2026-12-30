@@ -12,6 +12,9 @@ public sealed class AppConfiguration
     // Règles MAPI, filtrage des domaines et préférences de démarrage Windows sans admin.
     public ForwardingRules Rules { get; set; } = new();
 
+    // Compte expéditeur responsable de l'envoi des transferts (auto, compte Outlook choisi ou SMTP externe).
+    public SenderRelayConfig SenderRelay { get; set; } = new();
+
     // Liste des fichiers d'archives locaux .pst suivis par l'utilisateur.
     public List<PstArchiveFile> PstFiles { get; set; } = new();
 
@@ -34,6 +37,8 @@ public sealed class AppConfiguration
             Recipients = new List<RecipientConfig>(),
             // Initialise les règles MAPI et Windows avec les valeurs recommandées.
             Rules = new ForwardingRules(),
+            // Initialise le mode d'envoi automatique par défaut (compte d'origine).
+            SenderRelay = new SenderRelayConfig(),
             // Initialise une liste vide de fichiers .pst.
             PstFiles = new List<PstArchiveFile>(),
             // Utilise le thème clair par défaut.

@@ -202,7 +202,20 @@
                       Visibility="{Binding IsEmpty, Converter={StaticResource InvBoolToVis}}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <Border Padding="14,11" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+              <Border Padding="14,11" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                      ToolTip="{Binding ErrorHoverTooltip}"
+                      ToolTipService.InitialShowDelay="150"
+                      ToolTipService.ShowDuration="20000">
+                <Border.Style>
+                  <Style TargetType="Border">
+                    <Setter Property="Background" Value="Transparent" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsError}" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource DangerSoftBrush}" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Border.Style>
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="34" />
@@ -247,7 +260,24 @@
                   </TextBlock>
 
                   <TextBlock Grid.Column="5" Text="{Binding ArchiveStatusDisplay}" FontSize="12" FontWeight="SemiBold"
-                             Foreground="{DynamicResource AccentForegroundBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                             ToolTip="{Binding ErrorHoverTooltip}"
+                             ToolTipService.InitialShowDelay="120"
+                             ToolTipService.ShowDuration="20000"
+                             HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsError}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding IsForwarded}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
                 </Grid>
               </Border>
             </DataTemplate>

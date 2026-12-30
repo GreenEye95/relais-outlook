@@ -1,4 +1,4 @@
-<!-- Vue 2 : Adresses de redirection, démarrage Windows 10/11 sans droits administrateur et règles MAPI -->
+<!-- Vue 2 : Boîtes sources surveillées, compte expéditeur (Auto, Outlook, OAuth 2.0 navigateur 2FA, SMTP auto-configuré), destinataires, démarrage sans admin et règles MAPI -->
 <UserControl x:Class="RelaisOutlook.Desktop.Presentation.Views.RecipientsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -6,11 +6,501 @@
     <!-- En-tête de section -->
     <StackPanel Margin="0,0,0,18">
       <TextBlock Text="Adresses de redirection et règles Windows" Style="{StaticResource PageTitleStyle}" />
-      <TextBlock Text="Gérez les comptes destinataires, le démarrage automatique utilisateur Windows 10/11 (sans droits admin) et les options MAPI."
+      <TextBlock Text="Choisissez quelles boîtes Outlook surveiller, quel compte expéditeur envoie les emails extraits, vos destinataires et vos règles MAPI."
                  Style="{StaticResource MutedTextStyle}" Margin="0,4,0,0" />
     </StackPanel>
 
-    <!-- Carte 1 : Formulaire d'ajout de destinataires -->
+    <!-- ================================================================ -->
+    <!-- CARTE 1 : BOÎTES MAIL SOURCES DÉTECTÉES (CHOIX MULTI-BOÎTES)      -->
+    <!-- ================================================================ -->
+    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,18">
+      <StackPanel>
+        <Border Padding="20,14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+          <Grid>
+            <StackPanel Margin="0,0,260,0">
+              <TextBlock Text="Boîtes mail sources à surveiller (transfert automatique)" Style="{StaticResource SectionTitleStyle}" />
+              <TextBlock Text="{Binding SourceMailboxesSummary}" Style="{StaticResource MutedTextStyle}" Margin="0,2,0,0" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <Button Content="Tout activer"
+                      Command="{Binding MonitorAllMailboxesCommand}"
+                      Style="{StaticResource SecondaryButtonStyle}"
+                      Margin="0,0,8,0" />
+              <Button Content="{Binding RefreshMailboxesButtonLabel}"
+                      Command="{Binding RefreshMailboxesCommand}"
+                      Style="{StaticResource PrimaryButtonStyle}" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <StackPanel Margin="20,24" HorizontalAlignment="Center"
+                    Visibility="{Binding HasNoSourceMailboxes, Converter={StaticResource BoolToVis}}">
+          <TextBlock Text="Aucune boîte Outlook active détectée pour l'instant" FontWeight="SemiBold" HorizontalAlignment="Center" />
+          <TextBlock Text="Cliquez sur « Actualiser les boîtes » ci-dessus pour détecter vos comptes Outlook (boîte principale, comptes secondaires et boîtes partagées)."
+                     Style="{StaticResource MutedTextStyle}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="520" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <ItemsControl ItemsSource="{Binding SourceMailboxes}"
+                      Visibility="{Binding HasNoSourceMailboxes, Converter={StaticResource InvBoolToVis}}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Padding="20,11" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="175" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+
+                  <CheckBox Grid.Column="0"
+                            Content="Activer le transfert"
+                            IsChecked="{Binding IsMonitored}"
+                            FontWeight="SemiBold"
+                            VerticalAlignment="Center" />
+
+                  <StackPanel Grid.Column="1" Margin="8,0,12,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding MetaSummary}" Style="{StaticResource MutedTextStyle}" FontSize="11.5" Margin="0,1,0,0" />
+                  </StackPanel>
+
+                  <Border Grid.Column="2" Background="{DynamicResource SurfaceSubtleBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding RoleBadge}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </Border>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <!-- ================================================================ -->
+    <!-- CARTE 2 : COMPTE EXPÉDITEUR RESPONSABLE DU TRANSFERT              -->
+    <!-- ================================================================ -->
+    <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,18">
+      <StackPanel>
+        <Grid Margin="0,0,0,12">
+          <StackPanel Margin="0,0,260,0">
+            <TextBlock Text="Compte expéditeur responsable du transfert" Style="{StaticResource SectionTitleStyle}" />
+            <TextBlock Text="Choisissez le compte qui extrait et envoie vos messages : Outlook local, connexion navigateur 2FA (Outlook/Hotmail/Gmail) ou SMTP auto-configuré (Yahoo, iCloud, OVH, Orange, Free...)."
+                       Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,3,0,0" />
+          </StackPanel>
+
+          <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="5" Padding="10,4"
+                  HorizontalAlignment="Right" VerticalAlignment="Top">
+            <TextBlock Text="{Binding SenderRelayStatusBadge}" FontSize="11.5" FontWeight="SemiBold"
+                       Foreground="{DynamicResource AccentForegroundBrush}" />
+          </Border>
+        </Grid>
+
+        <TextBlock Text="Mode d'envoi :" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+        <ComboBox ItemsSource="{Binding SenderRelayModeOptions}"
+                  SelectedValue="{Binding SenderRelayMode}"
+                  SelectedValuePath="Mode"
+                  DisplayMemberPath="Label"
+                  Height="36" MaxWidth="660" HorizontalAlignment="Left" />
+
+        <!-- Détail Mode 1 : Automatique -->
+        <TextBlock Text="Chaque email est transféré nativement par la boîte Outlook qui l'a reçu (comportement par défaut)."
+                   Visibility="{Binding IsAutoSenderMode, Converter={StaticResource BoolToVis}}"
+                   Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,10,0,0" />
+
+        <!-- Détail Mode 2 : Compte connecté dans Outlook (Recommandé 2FA — Gmail, Hotmail, Outlook, permanent, 0 code) -->
+        <Border Visibility="{Binding IsSpecificOutlookSenderMode, Converter={StaticResource BoolToVis}}"
+                Background="{DynamicResource SurfaceSubtleBrush}" CornerRadius="6" Padding="16" Margin="0,14,0,0">
+          <StackPanel>
+            <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="5" Padding="12,9" Margin="0,0,0,12">
+              <TextBlock Text="Méthode la plus simple et 100 % permanente (Gmail, Hotmail, Outlook.com, Yahoo, 2FA) : ajoutez le compte une seule fois dans Outlook Classic (Fichier → Ajouter un compte), cliquez sur « Actualiser les comptes » ci-dessous, puis sélectionnez-le. Zéro console Cloud, zéro code d'accès, ne se déconnecte jamais."
+                         FontSize="12" Foreground="{DynamicResource AccentForegroundBrush}" TextWrapping="Wrap" />
+            </Border>
+
+            <Grid Margin="0,0,0,12">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+
+              <StackPanel Grid.Column="0" Visibility="{Binding HasDetectedOutlookAccounts, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="Comptes Outlook détectés sur cette machine :" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                <ComboBox ItemsSource="{Binding DetectedOutlookAccounts}"
+                          SelectedItem="{Binding SelectedDetectedOutlookAccount}"
+                          DisplayMemberPath="Label"
+                          Height="34" />
+              </StackPanel>
+
+              <TextBlock Grid.Column="0"
+                         Visibility="{Binding HasDetectedOutlookAccounts, Converter={StaticResource InvBoolToVis}}"
+                         Text="Aucun compte Outlook détecté pour l'instant : cliquez sur « Actualiser les comptes »."
+                         Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+
+              <Button Grid.Column="2" Content="Actualiser les comptes"
+                      Command="{Binding RefreshMailboxesCommand}"
+                      Style="{StaticResource SecondaryButtonStyle}"
+                      VerticalAlignment="Bottom" Height="34" />
+            </Grid>
+
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+
+              <StackPanel Grid.Column="0">
+                <TextBlock Text="Adresse email Outlook d'envoi (sélectionnée ci-dessus ou saisie pour Envoyer de la part de)"
+                           FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                <TextBox Text="{Binding OutlookSenderEmailInput, UpdateSourceTrigger=PropertyChanged}"
+                         Tag="ex. mon.compte@gmail.com ou relais@entreprise.fr"
+                         ToolTip="Adresse d'un compte configuré dans Outlook Classic ou adresse Exchange avec droit Envoyer en tant que / de la part de."
+                         Style="{StaticResource ModernTextBoxStyle}" />
+              </StackPanel>
+
+              <Button Grid.Column="2" Content="Enregistrer cet expéditeur"
+                      Command="{Binding SaveSenderRelayCommand}"
+                      Style="{StaticResource PrimaryButtonStyle}"
+                      VerticalAlignment="Bottom" Height="36" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Détail Mode 3 : Connexion via navigateur OAuth 2.0 PKCE (compatible 2FA/MFA, zéro SMTP manuel) -->
+        <Border Visibility="{Binding IsOAuthBrowserSenderMode, Converter={StaticResource BoolToVis}}"
+                Background="{DynamicResource SurfaceSubtleBrush}" CornerRadius="6" Padding="16" Margin="0,14,0,0">
+          <StackPanel>
+            <TextBlock Text="Ouvre la page officielle Microsoft ou Google dans votre navigateur pour vous connecter avec la double authentification (2FA, Authenticator, SMS, Passkey), sans saisir aucun serveur SMTP ni mot de passe dans l'application. Les jetons sont chiffrés localement via Windows DPAPI et renouvelés automatiquement."
+                       Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,0,0,14" />
+
+            <!-- Encadré compte actuellement connecté -->
+            <Border Visibility="{Binding IsOAuthConnected, Converter={StaticResource BoolToVis}}"
+                    Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="1.2"
+                    CornerRadius="6" Padding="14,10" Margin="0,0,0,14">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                  <TextBlock Text="Compte connecté (OAuth 2.0 / 2FA actif)" FontSize="11.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource SuccessBrush}" />
+                  <TextBlock Text="{Binding OAuthConnectedSummary}" FontSize="13" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                  <Button Content="Activer cet expéditeur"
+                          Visibility="{Binding CanActivateExistingOAuth, Converter={StaticResource BoolToVis}}"
+                          Command="{Binding SaveSenderRelayCommand}"
+                          Style="{StaticResource PrimaryButtonStyle}"
+                          Margin="0,0,8,0" />
+                  <Button Content="{Binding TestOAuthButtonLabel}"
+                          Command="{Binding TestOAuthCommand}"
+                          Style="{StaticResource SecondaryButtonStyle}"
+                          Margin="0,0,8,0" />
+                  <Button Content="Déconnecter"
+                          Command="{Binding DisconnectOAuthCommand}"
+                          Style="{StaticResource GhostDangerButtonStyle}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- Ligne 1 : Fournisseur + Email (indication optionnelle qui pré-remplit le navigateur) -->
+            <Grid Margin="0,0,0,12">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.2*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+
+              <StackPanel Grid.Column="0">
+                <TextBlock Text="Service de messagerie" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                <ComboBox ItemsSource="{Binding OAuthProviderOptions}"
+                          SelectedValue="{Binding SelectedOAuthProvider}"
+                          SelectedValuePath="Provider"
+                          DisplayMemberPath="Label"
+                          Height="34" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="Adresse email à connecter (optionnel)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                <TextBox Text="{Binding OAuthLoginHintInput, UpdateSourceTrigger=PropertyChanged}"
+                         Tag="ex. prenom.nom@outlook.fr ou @gmail.com"
+                         Style="{StaticResource ModernTextBoxStyle}" />
+              </StackPanel>
+            </Grid>
+
+            <!-- Bouton principal d'ouverture du navigateur + bouton Annuler pendant l'attente -->
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+              <Button Content="{Binding ConnectOAuthButtonLabel}"
+                      Command="{Binding ConnectOAuthBrowserCommand}"
+                      Style="{StaticResource PrimaryButtonStyle}"
+                      Height="38" Padding="18,0" />
+              <Button Content="Annuler l'attente"
+                      Visibility="{Binding IsConnectingOAuth, Converter={StaticResource BoolToVis}}"
+                      Command="{Binding CancelOAuthConnectCommand}"
+                      Style="{StaticResource SecondaryButtonStyle}"
+                      Margin="10,0,0,0" Height="38" />
+            </StackPanel>
+
+            <!-- Section repliable : Paramètres d'application OAuth (masquée automatiquement si déjà configuré ou via oauth-defaults.json) -->
+            <Expander Header="Paramètres d'application OAuth (Client ID — masqué automatiquement une fois renseigné)"
+                      IsExpanded="{Binding IsOAuthAdvancedExpanded}"
+                      Foreground="{DynamicResource TextPrimaryBrush}"
+                      FontSize="12.5" FontWeight="SemiBold">
+              <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                      BorderThickness="1" CornerRadius="6" Padding="14" Margin="0,8,0,0">
+                <StackPanel>
+                  <TextBlock Text="{Binding OAuthSetupInstructions}"
+                             Style="{StaticResource MutedTextStyle}" FontWeight="Normal"
+                             TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                  <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                    <Button Content="{Binding OAuthPortalButtonLabel}"
+                            Command="{Binding OpenOAuthPortalCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Margin="0,0,10,0" />
+                    <Border Background="{DynamicResource SurfaceSubtleBrush}" CornerRadius="5" Padding="10,6" Margin="0,0,8,0" VerticalAlignment="Center">
+                      <TextBlock FontFamily="Consolas" FontSize="12" FontWeight="Normal" Foreground="{DynamicResource TextPrimaryBrush}">
+                        <Run Text="URI de redirection : " /><Run Text="{Binding OAuthRedirectUriDisplay, Mode=OneWay}" FontWeight="SemiBold" />
+                      </TextBlock>
+                    </Border>
+                    <Button Content="Copier l'URI"
+                            Command="{Binding CopyOAuthRedirectUriCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}" />
+                  </StackPanel>
+
+                  <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="1.5*" />
+                      <ColumnDefinition Width="12" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                      <TextBlock Text="Client ID (ID d'application OAuth)" FontSize="12" FontWeight="Normal"
+                                 Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                      <TextBox Text="{Binding OAuthClientIdInput, UpdateSourceTrigger=PropertyChanged}"
+                               Tag="Collez ici votre Client ID Microsoft Entra ID ou Google Cloud"
+                               FontFamily="Consolas" FontSize="12"
+                               Style="{StaticResource ModernTextBoxStyle}" />
+                    </StackPanel>
+
+                    <!-- Microsoft : Tenant ID (common par défaut = Outlook/Hotmail + Microsoft 365) -->
+                    <StackPanel Grid.Column="2"
+                                Visibility="{Binding IsOAuthMicrosoftProvider, Converter={StaticResource BoolToVis}}">
+                      <TextBlock Text="Tenant ID (laisser « common »)" FontSize="12" FontWeight="Normal"
+                                 Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                      <TextBox Text="{Binding OAuthTenantIdInput, UpdateSourceTrigger=PropertyChanged}"
+                               Tag="common"
+                               FontFamily="Consolas" FontSize="12"
+                               ToolTip="« common » fonctionne pour Outlook.com, Hotmail, Live ET Microsoft 365 professionnel."
+                               Style="{StaticResource ModernTextBoxStyle}" />
+                    </StackPanel>
+
+                    <!-- Google : Client Secret (Application de bureau Google Cloud) -->
+                    <StackPanel Grid.Column="2"
+                                Visibility="{Binding IsOAuthGoogleProvider, Converter={StaticResource BoolToVis}}">
+                      <Grid Margin="0,0,0,4">
+                        <TextBlock Text="Client Secret Google" FontSize="12" FontWeight="Normal"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <TextBlock Text="Chiffré DPAPI"
+                                   Visibility="{Binding HasSavedOAuthClientSecret, Converter={StaticResource BoolToVis}}"
+                                   HorizontalAlignment="Right" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SuccessBrush}" />
+                      </Grid>
+                      <PasswordBox x:Name="OAuthClientSecretBox"
+                                   PasswordChanged="OnOAuthClientSecretChanged"
+                                   Height="34" Padding="10,6"
+                                   Background="{DynamicResource InputBackgroundBrush}"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   BorderBrush="{DynamicResource BorderStrongBrush}"
+                                   BorderThickness="1"
+                                   ToolTip="Client Secret fourni par Google Cloud Console pour un identifiant « Application de bureau » (chiffré localement par DPAPI)." />
+                    </StackPanel>
+                  </Grid>
+
+                  <TextBlock Text="Astuce déploiement entreprise : placez un fichier oauth-defaults.json à côté de RelaisOutlook.exe pour pré-remplir ces identifiants chez tous vos utilisateurs (0 saisie technique)."
+                             Style="{StaticResource MutedTextStyle}" FontWeight="Normal" FontSize="11.5" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+            </Expander>
+          </StackPanel>
+        </Border>
+
+        <!-- Détail Mode 3 : Connexion directe auto-configurée (Gmail, Yahoo, iCloud, OVH, Orange, Free, personnalisé... — permanent) -->
+        <Border Visibility="{Binding IsExternalSmtpSenderMode, Converter={StaticResource BoolToVis}}"
+                Background="{DynamicResource SurfaceSubtleBrush}" CornerRadius="6" Padding="16" Margin="0,14,0,0">
+          <StackPanel>
+            <TextBlock Text="Saisissez simplement votre adresse email et votre mot de passe (ou code d'accès 16 lettres si la 2FA est active) : serveur, port et sécurité TLS sont configurés automatiquement. Une fois enregistré, le compte reste connecté indéfiniment en arrière-plan (chiffré par Windows DPAPI)."
+                       Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,0,0,12" />
+
+            <!-- Ligne 1 simple pour l'utilisateur : Adresse email + Mot de passe / Code d'accès -->
+            <Grid Margin="0,0,0,10">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.2*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+
+              <StackPanel Grid.Column="0">
+                <TextBlock Text="Adresse email d'envoi" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                <TextBox Text="{Binding SmtpFromEmail, UpdateSourceTrigger=PropertyChanged}"
+                         Tag="ex. prenom.nom@gmail.com, @yahoo.fr, @icloud.com, @orange.fr..."
+                         Style="{StaticResource ModernTextBoxStyle}" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="2">
+                <Grid Margin="0,0,0,4">
+                  <TextBlock Text="Mot de passe ou Code d'accès (16 lettres)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <TextBlock Text="Chiffré DPAPI"
+                             Visibility="{Binding HasSavedSmtpPassword, Converter={StaticResource BoolToVis}}"
+                             HorizontalAlignment="Right" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource SuccessBrush}" />
+                </Grid>
+                <PasswordBox x:Name="SmtpPasswordBox"
+                             PasswordChanged="OnSmtpPasswordChanged"
+                             Height="34" Padding="10,6"
+                             Background="{DynamicResource InputBackgroundBrush}"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             BorderBrush="{DynamicResource BorderStrongBrush}"
+                             BorderThickness="1"
+                             ToolTip="Laissez vide pour conserver le secret déjà chiffré. Pour Gmail/Yahoo/iCloud avec 2FA, collez directement le code de 16 lettres (les espaces sont nettoyés automatiquement)." />
+              </StackPanel>
+            </Grid>
+
+            <!-- Badge de détection automatique du fournisseur -->
+            <Border Visibility="{Binding SmtpPresetHint, Converter={StaticResource StringToVis}}"
+                    Background="{DynamicResource AccentSoftBrush}" CornerRadius="5" Padding="10,7" Margin="0,0,0,10">
+              <TextBlock Text="{Binding SmtpPresetHint}" FontSize="12" FontWeight="SemiBold"
+                         Foreground="{DynamicResource AccentForegroundBrush}" TextWrapping="Wrap" />
+            </Border>
+
+            <!-- Guide 30 secondes permanent (Code d'accès / Mot de passe d'application — zéro Cloud Console) -->
+            <Border Visibility="{Binding HasAppPasswordHelpUrl, Converter={StaticResource BoolToVis}}"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
+                    BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,12">
+              <StackPanel>
+                <TextBlock Text="Double authentification (2FA) ? Code d'accès permanent en 30 secondes (ne se déconnecte jamais)"
+                           FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4" />
+                <TextBlock Text="{Binding SmtpAppPasswordInstructions}"
+                           Visibility="{Binding SmtpAppPasswordInstructions, Converter={StaticResource StringToVis}}"
+                           Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                <StackPanel Orientation="Horizontal">
+                  <Button Content="{Binding AppPasswordHelpButtonLabel}"
+                          Command="{Binding OpenAppPasswordHelpCommand}"
+                          Style="{StaticResource PrimaryButtonStyle}"
+                          Margin="0,0,10,0" />
+                  <Button Content="Ou utiliser un compte déjà dans Outlook (0 code)"
+                          Command="{Binding SwitchToOutlookAccountModeCommand}"
+                          Style="{StaticResource SecondaryButtonStyle}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Bandeau 1-clic OAuth uniquement si un déploiement entreprise oauth-defaults.json Microsoft est présent -->
+            <Border Visibility="{Binding HasRecommendedOAuthSwitch, Converter={StaticResource BoolToVis}}"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1" CornerRadius="6" Padding="12,9" Margin="0,0,0,10">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="Connexion navigateur Microsoft pré-configurée disponible sur ce poste (1 clic, sans mot de passe)."
+                           Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+                <Button Grid.Column="1" Content="{Binding RecommendedOAuthSwitchLabel}"
+                        Command="{Binding SwitchToRecommendedOAuthCommand}"
+                        Style="{StaticResource PrimaryButtonStyle}" VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+
+            <!-- Paramètres serveur techniques repliés par défaut pour les fournisseurs connus -->
+            <Expander Header="Paramètres serveur SMTP avancés (auto-remplis pour les fournisseurs connus)"
+                      IsExpanded="{Binding IsSmtpAdvancedExpanded}"
+                      Foreground="{DynamicResource TextPrimaryBrush}"
+                      FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,12">
+              <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                      BorderThickness="1" CornerRadius="6" Padding="14" Margin="0,8,0,0">
+                <StackPanel>
+                  <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="2*" />
+                      <ColumnDefinition Width="12" />
+                      <ColumnDefinition Width="110" />
+                      <ColumnDefinition Width="16" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                      <TextBlock Text="Serveur SMTP" FontSize="12" FontWeight="Normal" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                      <TextBox Text="{Binding SmtpHost, UpdateSourceTrigger=PropertyChanged}"
+                               Tag="ex. smtp.mail.yahoo.com ou ssl0.ovh.net"
+                               FontFamily="Consolas" FontSize="12"
+                               Style="{StaticResource ModernTextBoxStyle}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Text="Port" FontSize="12" FontWeight="Normal" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                      <TextBox Text="{Binding SmtpPort, UpdateSourceTrigger=LostFocus}"
+                               FontFamily="Consolas" FontSize="12"
+                               Style="{StaticResource ModernTextBoxStyle}" />
+                    </StackPanel>
+
+                    <CheckBox Grid.Column="4" Content="Chiffrement TLS / SSL" FontWeight="Normal" IsChecked="{Binding SmtpUseSsl}"
+                              VerticalAlignment="Bottom" Margin="0,0,0,8" />
+                  </Grid>
+
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="12" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                      <TextBlock Text="Identifiant SMTP (vide = adresse email)" FontSize="12" FontWeight="Normal" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                      <TextBox Text="{Binding SmtpUsername, UpdateSourceTrigger=PropertyChanged}"
+                               Tag="Identique à l'adresse email par défaut"
+                               Style="{StaticResource ModernTextBoxStyle}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Text="Nom d'affichage (optionnel)" FontSize="12" FontWeight="Normal" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                      <TextBox Text="{Binding SmtpDisplayName, UpdateSourceTrigger=PropertyChanged}"
+                               Tag="ex. Relais Messagerie"
+                               Style="{StaticResource ModernTextBoxStyle}" />
+                    </StackPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </Expander>
+
+            <!-- Actions SMTP -->
+            <StackPanel Orientation="Horizontal">
+              <Button Content="Enregistrer cet expéditeur"
+                      Command="{Binding SaveSenderRelayCommand}"
+                      Style="{StaticResource PrimaryButtonStyle}"
+                      Margin="0,0,10,0" />
+              <Button Content="{Binding TestSmtpButtonLabel}"
+                      Command="{Binding TestSmtpCommand}"
+                      Style="{StaticResource SecondaryButtonStyle}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <TextBlock Text="{Binding SenderFeedback}"
+                   Visibility="{Binding SenderFeedback, Converter={StaticResource StringToVis}}"
+                   FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,10,0,0" />
+      </StackPanel>
+    </Border>
+
+    <!-- ================================================================ -->
+    <!-- CARTE 3 : FORMULAIRE D'AJOUT DE DESTINATAIRES                     -->
+    <!-- ================================================================ -->
     <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,18">
       <StackPanel>
         <TextBlock Text="Ajouter une ou plusieurs adresses destinataires" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,12" />
@@ -55,7 +545,9 @@
       </StackPanel>
     </Border>
 
-    <!-- Carte 2 : Liste des destinataires configurés -->
+    <!-- ================================================================ -->
+    <!-- CARTE 4 : LISTE DES DESTINATAIRES CONFIGURÉS                      -->
+    <!-- ================================================================ -->
     <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,18">
       <StackPanel>
         <Border Padding="20,14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
@@ -109,7 +601,9 @@
       </StackPanel>
     </Border>
 
-    <!-- Carte 3 : Démarrage automatique Windows 10/11 sans droits administrateur -->
+    <!-- ================================================================ -->
+    <!-- CARTE 5 : DÉMARRAGE AUTOMATIQUE WINDOWS 10/11 SANS ADMIN          -->
+    <!-- ================================================================ -->
     <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,0,18">
       <StackPanel>
         <Grid Margin="0,0,0,12">
@@ -149,7 +643,9 @@
       </StackPanel>
     </Border>
 
-    <!-- Carte 4 : Règles d'exécution MAPI et domaines exclus -->
+    <!-- ================================================================ -->
+    <!-- CARTE 6 : RÈGLES D'EXÉCUTION MAPI ET DOMAINES EXCLUS              -->
+    <!-- ================================================================ -->
     <Border Style="{StaticResource CardBorderStyle}" Padding="20">
       <StackPanel>
         <TextBlock Text="Règles d'exécution MAPI et filtrage" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,4" />
